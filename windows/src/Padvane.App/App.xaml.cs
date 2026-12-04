@@ -21,6 +21,15 @@ public partial class App : Application
     Mutex? mutex;
     EventWaitHandle? showSignal;
     volatile bool exiting;
+    /// <summary>The app is quitting (or Windows is signing out): windows must close for real.</summary>
+    public bool Exiting => exiting;
+
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+    {
+        base.OnSessionEnding(e);
+        Log.Info($"Windows is {(e.ReasonSessionEnding == ReasonSessionEnding.Shutdown ? "shutting down" : "signing out")}");
+        Quit();   // saves settings and lets every window close
+    }
     readonly DispatcherTimer saveTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     Tray? tray;
     Toast? toast;
@@ -128,10 +137,13 @@ public partial class App : Application
                 quickMenu.Select(2);
                 int at = Array.IndexOf(e.Args, "--keyboard-lang");
                 if (at >= 0 && at + 1 < e.Args.Length)
-                    keyboard.PreviewLanguage((nint)Convert.ToInt64(e.Args[at + 1], 16));
+                    if (long.TryParse(e.Args[at + 1], System.Globalization.NumberStyles.HexNumber, null, out long hkl))
+                        keyboard.PreviewLanguage((nint)hkl);
             }, DispatcherPriority.ApplicationIdle);
 #endif
-        if (startHidden)
+        if (SettingsStore.Damaged)
+            Dispatcher.BeginInvoke(() => Notify("Your settings file was damaged, so Padvane started with the defaults. A copy of the old file is in the settings folder.", Tone.Off, important: true), DispatcherPriority.ApplicationIdle);
+        else if (startHidden)
             Dispatcher.BeginInvoke(() => Notify("Padvane is running in the tray", Tone.Info), DispatcherPriority.ApplicationIdle);
         else
             ShowWindow();
@@ -434,7 +446,14 @@ public partial class App : Application
 
     public static void OpenFolder(string path)
     {
-        Directory.CreateDirectory(path);
-        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true })?.Dispose();
+        try
+        {
+            Directory.CreateDirectory(path);
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            Log.Info($"couldn't open {path}: {e.Message}");
+        }
     }
 }

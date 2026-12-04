@@ -147,6 +147,26 @@ public class SettingsTests
     }
 
     [Fact]
+    public void KeepsADamagedFileInsteadOfOverwritingIt()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(dir.FullName, "settings.json");
+            File.WriteAllText(path, "{\"speed\": 25, oops");
+            var s = SettingsStore.Load(path);
+            Assert.True(SettingsStore.Damaged);
+            Assert.Equal(new Settings().Speed, s.Speed);
+            var kept = Directory.GetFiles(dir.FullName, "settings.json.damaged-*").Single();
+            Assert.Equal("{\"speed\": 25, oops", File.ReadAllText(kept));
+        }
+        finally
+        {
+            dir.Delete(true);
+        }
+    }
+
+    [Fact]
     public void ImportsTheOldConfigOnce()
     {
         var dir = Directory.CreateTempSubdirectory();

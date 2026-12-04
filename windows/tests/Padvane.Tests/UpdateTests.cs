@@ -11,6 +11,8 @@ public class UpdateTests
         Assert.Equal((0, 10, 2, false, "beta"), Updates.Parse("v0.10.2-beta"));
         Assert.Equal((1, 0, 0, true, ""), Updates.Parse("1.0"));
         Assert.Null(Updates.Parse("latest"));
+        Assert.Null(Updates.Parse("v99999999999.0"));   // too big: not a version, and no crash
+        Assert.False(Updates.IsNewer("v1.99999999999", "0.1.0"));
     }
 
     [Fact]
@@ -31,13 +33,20 @@ public class UpdateTests
     {
         var releases = JsonNode.Parse("""
             [{"tag_name": "v0.11.0-beta", "draft": true},
-             {"tag_name": "v0.10.1-beta", "html_url": "https://example.com/r", "body": "notes"},
+             {"tag_name": "v0.10.1-beta", "html_url": "https://github.com/ghaithheni/padvane/releases/tag/v0.10.1-beta", "body": "notes"},
              {"tag_name": "v0.9.0-beta"}, {"tag_name": "nightly"}, "junk"]
             """);
         var latest = Updates.PickLatest(releases);
-        Assert.Equal(new ReleaseInfo("0.10.1-beta", "https://example.com/r", "notes"), latest);
+        Assert.Equal(new ReleaseInfo("0.10.1-beta", "https://github.com/ghaithheni/padvane/releases/tag/v0.10.1-beta", "notes"), latest);
         Assert.Null(Updates.PickLatest(JsonNode.Parse("[]")));
         Assert.Null(Updates.PickLatest(JsonNode.Parse("{}")));
+    }
+
+    [Fact]
+    public void OnlyOpensThisProjectsReleasePages()
+    {
+        var releases = JsonNode.Parse("""[{"tag_name": "v2.0.0", "html_url": "https://example.com/download.exe"}]""");
+        Assert.Equal($"https://github.com/{Updates.Repo}/releases", Updates.PickLatest(releases)!.Url);
     }
 }
 

@@ -48,8 +48,19 @@ internal sealed class Toast : Window
         SourceInitialized += (_, _) => NativeMethods.MakeOverlay(new WindowInteropHelper(this).Handle);
     }
 
+    bool closed;
+
+    protected override void OnClosed(EventArgs e)
+    {
+        closed = true;
+        hideTimer.Stop();
+        base.OnClosed(e);
+    }
+
     public void Show(string message, Tone tone)
     {
+        if (closed)
+            return;   // the app is quitting
         text.Text = message;
         dot.Fill = Theme.ToneBrush(tone);
         hideTimer.Stop();

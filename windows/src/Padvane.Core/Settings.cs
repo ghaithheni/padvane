@@ -203,6 +203,9 @@ public static class SettingsStore
     static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue(out string? s) ? s : null;
 
     // ---- files ----
+    /// <summary>The last <see cref="Load"/> found the settings file damaged and started from the defaults.</summary>
+    public static bool Damaged { get; private set; }
+
     public static Settings Load(string path, IEnumerable<string>? importFrom = null)
     {
         foreach (var candidate in new[] { path }.Concat(importFrom ?? []))
@@ -216,6 +219,15 @@ public static class SettingsStore
                     Save(s, path);
                 }
                 return s;
+            }
+            catch (JsonException e) when (candidate == path)
+            {
+                // damaged file: keep a copy instead of silently overwriting the person's setup with defaults
+                string keep = $"{path}.damaged-{DateTime.Now:yyyyMMdd-HHmmss}";
+                try { File.Copy(path, keep, overwrite: true); }
+                catch (Exception c) when (c is IOException or UnauthorizedAccessException) { keep = "(couldn't keep a copy)"; }
+                Log.Info($"settings file was damaged ({e.Message}); starting fresh, the old file is kept as {keep}");
+                Damaged = true;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
         }

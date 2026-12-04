@@ -79,7 +79,7 @@ public partial class MainWindow : Window
             // Windows 11: the app draws into the title bar area over Mica; Windows still draws the caption buttons
             System.Windows.Shell.WindowChrome.SetWindowChrome(this, new System.Windows.Shell.WindowChrome
             {
-                CaptionHeight = 46, GlassFrameThickness = new Thickness(-1), ResizeBorderThickness = new Thickness(6),
+                CaptionHeight = 46 * Math.Clamp(cfg.UiScale, 1.0, 1.5), GlassFrameThickness = new Thickness(-1), ResizeBorderThickness = new Thickness(6),
                 UseAeroCaptionButtons = true, CornerRadius = new CornerRadius(0),
             });
         }
@@ -100,6 +100,8 @@ public partial class MainWindow : Window
         IsVisibleChanged += (_, _) => { if (IsVisible) liveTimer.Start(); else liveTimer.Stop(); };
         Closing += (_, e) =>
         {
+            if (app.Exiting)
+                return;   // quitting: close for real
             e.Cancel = true;   // closing the window keeps the app running in the tray
             Remember();
             Hide();
@@ -130,8 +132,12 @@ public partial class MainWindow : Window
     {
         double s = Math.Clamp(cfg.UiScale, 1.0, 1.5);
         Root.LayoutTransform = s == 1.0 ? Transform.Identity : new ScaleTransform(s, s);
-        MinWidth = 900 * s;
-        MinHeight = 680 * s;
+        // never bigger than the screen: large text on a small, high-DPI laptop must still fit
+        var work = SystemParameters.WorkArea;
+        MinWidth = Math.Min(900 * s, work.Width);
+        MinHeight = Math.Min(680 * s, work.Height);
+        if (System.Windows.Shell.WindowChrome.GetWindowChrome(this) is { } chrome)
+            chrome.CaptionHeight = 46 * s;
         if (Width < MinWidth) Width = MinWidth;
         if (Height < MinHeight) Height = MinHeight;
     }
@@ -142,8 +148,8 @@ public partial class MainWindow : Window
         var parts = cfg.Geometry?.Split('+');
         if (parts is not { Length: 3 } || parts[0].Split('x') is not { Length: 2 } size)
             return;
-        if (!double.TryParse(size[0], out var w) || !double.TryParse(size[1], out var h) ||
-            !double.TryParse(parts[1], out var x) || !double.TryParse(parts[2], out var y))
+        static bool Num(string t, out double v) => double.TryParse(t, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v);
+        if (!Num(size[0], out var w) || !Num(size[1], out var h) || !Num(parts[1], out var x) || !Num(parts[2], out var y))
             return;
         if (x < SystemParameters.VirtualScreenLeft - 50 || y < SystemParameters.VirtualScreenTop - 10 ||
             x > SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - 100 ||
@@ -157,7 +163,7 @@ public partial class MainWindow : Window
     {
         if (WindowState == WindowState.Normal && IsVisible)
         {
-            cfg.Geometry = $"{Width:0}x{Height:0}+{Left:0}+{Top:0}";
+            cfg.Geometry = FormattableString.Invariant($"{Width:0}x{Height:0}+{Left:0}+{Top:0}");
             app.SaveSoon();
         }
     }

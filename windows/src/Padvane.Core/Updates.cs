@@ -29,7 +29,11 @@ public static partial class Updates
         if (!m.Success)
             return null;
         string pre = m.Groups[4].Value.ToLowerInvariant();
-        return (int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), m.Groups[3].Success ? int.Parse(m.Groups[3].Value) : 0, pre.Length == 0, pre);
+        static bool Num(Group g, out int n) => int.TryParse(g.Value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out n);
+        int patch = 0;
+        if (!Num(m.Groups[1], out int major) || !Num(m.Groups[2], out int minor) || (m.Groups[3].Success && !Num(m.Groups[3], out patch)))
+            return null;   // a number too big to be a real version
+        return (major, minor, patch, pre.Length == 0, pre);
     }
 
     public static bool IsNewer(string candidate, string current)
@@ -58,7 +62,10 @@ public static partial class Updates
             if (Parse(tag) is null || (best is not null && !IsNewer(tag!, best.Version)))
                 continue;
             string notes = Str(r["body"]) ?? "";
-            best = new ReleaseInfo(tag!.TrimStart('v'), Str(r["html_url"]) ?? $"https://github.com/{Repo}/releases", notes.Length > 2000 ? notes[..2000] : notes);
+            // only ever open this project's own release pages
+            string page = Str(r["html_url"]) is { } u && u.StartsWith($"https://github.com/{Repo}/releases/", StringComparison.OrdinalIgnoreCase)
+                ? u : $"https://github.com/{Repo}/releases";
+            best = new ReleaseInfo(tag!.TrimStart('v'), page, notes.Length > 2000 ? notes[..2000] : notes);
         }
         return best;
     }

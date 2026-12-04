@@ -39,9 +39,9 @@ internal sealed class Tray : IDisposable
             old.Dispose();
         icons.Clear();
         var acc = Theme.Parse(Theme.Accents.FirstOrDefault(a => a.Name == app.Cfg.Accent).Dark ?? Theme.Accents[0].Dark);
-        icons["on"] = Render(32, Drawing.Color.FromArgb(acc.R, acc.G, acc.B));
-        icons["paused"] = Render(32, Drawing.Color.FromArgb(251, 191, 36));
-        icons["off"] = Render(32, Drawing.Color.FromArgb(138, 146, 166));
+        icons["on"] = Render(TraySize, Drawing.Color.FromArgb(acc.R, acc.G, acc.B));
+        icons["paused"] = Render(TraySize, Drawing.Color.FromArgb(251, 191, 36));
+        icons["off"] = Render(TraySize, Drawing.Color.FromArgb(138, 146, 166));
     }
 
     public void Update(EngineStatus st, Settings cfg, bool reloadIcons = false)
@@ -87,27 +87,34 @@ internal sealed class Tray : IDisposable
         menu.IsOpen = true;
     }
 
-    // ---- the controller icon, drawn in code (same shape as the app icon) ----
-    static bool InPad(double u, double v)
+    // ---- the pointer icon, drawn in code (same shape as the app icon: windows/tools/make_icon.py) ----
+    static readonly (double X, double Y)[] Pointer =
+        [(0.30, 0.14), (0.30, 0.80), (0.45, 0.665), (0.555, 0.885), (0.655, 0.84), (0.55, 0.62), (0.74, 0.62)];
+
+    static (double U, double V) Unscale(double u, double v, int size)
     {
-        static bool RRect(double u, double v, double cx, double cy, double hw, double hh, double r)
-        {
-            double qx = Math.Max(Math.Abs(u - cx) - (hw - r), 0), qy = Math.Max(Math.Abs(v - cy) - (hh - r), 0);
-            return qx * qx + qy * qy <= r * r;
-        }
-        static bool Circ(double u, double v, double cx, double cy, double r) => (u - cx) * (u - cx) + (v - cy) * (v - cy) <= r * r;
-        return RRect(u, v, 0.5, 0.47, 0.44, 0.20, 0.18) || Circ(u, v, 0.25, 0.64, 0.19) || Circ(u, v, 0.75, 0.64, 0.19);
+        double k = size >= 32 ? 1.25 : 1.38;   // the tray has no tile around it, so the pointer fills more of the square
+        return ((u - 0.5) / k + 0.52, (v - 0.5) / k + 0.51);
     }
 
-    static bool InDetail(double u, double v)
+    static bool InPad(double u, double v)
     {
-        if ((Math.Abs(u - 0.28) < 0.035 && Math.Abs(v - 0.47) < 0.11) || (Math.Abs(u - 0.28) < 0.11 && Math.Abs(v - 0.47) < 0.035))
-            return true;
-        foreach (var (cx, cy) in new[] { (0.72, 0.38), (0.72, 0.56), (0.63, 0.47), (0.81, 0.47) })
-            if ((u - cx) * (u - cx) + (v - cy) * (v - cy) <= 0.045 * 0.045)
-                return true;
-        return false;
+        bool inside = false;   // even-odd rule
+        for (int i = 0, j = Pointer.Length - 1; i < Pointer.Length; j = i++)
+        {
+            var (xi, yi) = Pointer[i];
+            var (xj, yj) = Pointer[j];
+            if ((yi > v) != (yj > v) && u < (xj - xi) * (v - yi) / (yj - yi) + xi)
+                inside = !inside;
+        }
+        return inside;
     }
+
+    static bool InDetail(double u, double v) =>   // the D-pad cut into the pointer
+        (Math.Abs(u - 0.405) < 0.095 && Math.Abs(v - 0.50) < 0.042) || (Math.Abs(u - 0.405) < 0.042 && Math.Abs(v - 0.50) < 0.095);
+
+    /// <summary>The size Windows shows tray icons at on this screen (16 at 100 %), so nothing is blurred by rescaling.</summary>
+    static int TraySize => Math.Clamp(System.Windows.Forms.SystemInformation.SmallIconSize.Width, 16, 64);
 
     static Drawing.Icon Render(int size, Drawing.Color color)
     {
@@ -120,9 +127,9 @@ internal sealed class Tray : IDisposable
             for (int sy = 0; sy < ss; sy++)
             for (int sx = 0; sx < ss; sx++)
             {
-                double u = (x + (sx + 0.5) / ss) / size, v = (y + (sy + 0.5) / ss) / size;
+                var (u, v) = Unscale((x + (sx + 0.5) / ss) / size, (y + (sy + 0.5) / ss) / size, size);
                 if (!InPad(u, v)) continue;
-                if (InDetail(u, v)) det++; else body++;
+                if (size >= 24 && InDetail(u, v)) det++; else body++;
             }
             int tot = body + det;
             if (tot == 0) continue;
