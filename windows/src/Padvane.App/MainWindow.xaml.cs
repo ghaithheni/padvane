@@ -12,7 +12,7 @@ namespace Padvane.App;
 
 public partial class MainWindow : Window
 {
-    static readonly string[] TabNames = ["Movement", "Buttons", "Controller", "Appearance", "Options"];
+    static readonly string[] TabNames = ["Movement", "Buttons", "Profiles", "Controller", "Appearance", "Options"];
 
     readonly App app;
     readonly Settings cfg;
@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     // Buttons tab
     readonly Dictionary<string, (Border Row, ComboBox Combo)> rows = [];
     string? rowsKey;
+    IReadOnlyList<string> rowIds = [];
     string rowsProfile = "xinput", style = "xbox";
     Button? listenBtn;
     readonly DispatcherTimer listenTimeout = new() { Interval = TimeSpan.FromSeconds(8) };
@@ -170,6 +171,8 @@ public partial class MainWindow : Window
         RefreshTips();
         RefreshControllerPage();
         UpdateInfo();
+        if (current == "Profiles" && (st.Connected ? st.AppProfile : null) != shownActive)
+            RefreshProfileList();
         if (!st.Connected)
             EndListen();
     }
@@ -276,12 +279,17 @@ public partial class MainWindow : Window
             EndListen();
         if (name == "Controller")
             RefreshControllerPage();
+        if (name == "Profiles")
+            RefreshProfiles();
+        if (name == "Buttons")
+            FillEditBox();
     }
 
     void BuildPages()
     {
         pages["Movement"] = BuildMovement();
         pages["Buttons"] = BuildButtons();
+        pages["Profiles"] = BuildProfiles();
         pages["Controller"] = BuildController();
         pages["Appearance"] = BuildAppearance();
         pages["Options"] = BuildOptions();
@@ -443,8 +451,8 @@ public partial class MainWindow : Window
     FrameworkElement BuildButtons()
     {
         var sv = Scroll(out var p);
-        Note(p, "Choose what each button does. Tip: press \"Press a button\", then press any button on your controller to jump to it.",
-             new Thickness(0, 6, 0, 10));
+        p.Children.Add(EditProfileBar());
+        mapHint = Note(p, "", new Thickness(0, 0, 0, 10));
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
         listenBtn = Btn("Press a button to change it", ToggleListen, primary: true);
         bar.Children.Add(listenBtn);
@@ -452,59 +460,81 @@ public partial class MainWindow : Window
         p.Children.Add(bar);
         rowsPanel = new StackPanel();
         p.Children.Add(rowsPanel);
+        radialPanel = new StackPanel { Margin = new Thickness(0, 14, 0, 0) };
+        p.Children.Add(radialPanel);
+        BuildRadial();
         return sv;
     }
 
     void BuildRows(string profile, IReadOnlyList<string> ids)
     {
         rowsProfile = profile;
+        rowIds = [.. ids];
         rows.Clear();
         rowsPanel!.Children.Clear();
-        var map = cfg.Mapping(profile);
+        var prof = cfg.FindAppProfile(editProfile);
+        if (prof is null)
+            editProfile = null;
+        mapHint!.Text = prof is null
+            ? "Your normal layout. Tip: press \"Press a button\", then press any button on your controller to jump to it."
+            : $"Only used while one of this profile's apps is in front ({(prof.Apps.Count == 0 ? "none added yet" : string.Join(", ", prof.Apps.Take(4)) + (prof.Apps.Count > 4 ? "…" : ""))}). \"Same as Default\" keeps your normal action.";
+        var baseMap = cfg.Mapping(profile);
         var defaults = Actions.DefaultMappings.GetValueOrDefault(profile);
         foreach (var id in ids)
         {
-            var row = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 5, 6, 5), Margin = new Thickness(0, 1, 0, 1) };
-            row.SetResourceReference(Border.BackgroundProperty, "Panel");
-            var grid = new Grid();
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(280) });
-            var label = new TextBlock { Text = Actions.ButtonLabel(profile, id, style), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-            var combo = new ComboBox { MaxDropDownHeight = 340 };
-            AutomationProps(combo, Actions.ButtonLabel(profile, id, style));
+            string name = Actions.ButtonLabel(profile, id, style);
+            var label = new TextBlock { Text = name, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            var combo = Combo(name);
+            string? over = prof?.Buttons.GetValueOrDefault(profile)?.GetValueOrDefault(id);
+            if (prof is not null)
+                combo.Items.Add(new ComboBoxItem { Content = $"\u21BA  Same as Default ({Actions.ShortAction(baseMap.GetValueOrDefault(id, "none"))})", Tag = null });
             foreach (var (act, text) in Actions.All)
                 combo.Items.Add(new ComboBoxItem { Content = text, Tag = act });
-            string currentAct = map.GetValueOrDefault(id, "none");
-            combo.SelectedIndex = Array.FindIndex(Actions.All, a => a.Id == currentAct);
-            combo.PreviewMouseWheel += (_, e) =>
+            if (prof is null)
+                combo.SelectedIndex = Array.FindIndex(Actions.All, a => a.Id == baseMap.GetValueOrDefault(id, "none"));
+            else
             {
-                // the wheel scrolls the page, it must never change a mapping
-                if (!combo.IsDropDownOpen)
-                {
-                    e.Handled = true;
-                    rowsPanel.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta) { RoutedEvent = MouseWheelEvent });
-                }
-            };
+                combo.SelectedIndex = over is null ? 0 : Array.FindIndex(Actions.All, a => a.Id == over) + 1;
+                if (over is not null)
+                    label.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+            }
             combo.SelectionChanged += (_, _) =>
             {
-                if (combo.SelectedItem is not ComboBoxItem { Tag: string act })
+                if (combo.SelectedItem is not ComboBoxItem item)
                     return;
-                var copy = cfg.Profiles.ToDictionary(kv => kv.Key, kv => new Dictionary<string, string>(kv.Value));
-                if (!copy.ContainsKey(profile))
-                    copy[profile] = [];
-                if (defaults?.GetValueOrDefault(id) == act)
-                    copy[profile].Remove(id);
-                else
-                    copy[profile][id] = act;
-                cfg.Profiles = copy;
-                cfg.Touch();
-                app.SaveSoon();
+                var act = item.Tag as string;
+                if (prof is not null)
+                {
+                    ChangeProfile(prof.Id, x =>
+                    {
+                        if (!x.Buttons.TryGetValue(profile, out var m))
+                            x.Buttons[profile] = m = [];
+                        if (act is null)
+                            m.Remove(id);
+                        else
+                            m[id] = act;
+                    });
+                    if (act is null)
+                        label.ClearValue(TextBlock.ForegroundProperty);
+                    else
+                        label.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+                }
+                else if (act is not null)
+                {
+                    var copy = cfg.Profiles.ToDictionary(kv => kv.Key, kv => new Dictionary<string, string>(kv.Value));
+                    if (!copy.ContainsKey(profile))
+                        copy[profile] = [];
+                    if (defaults?.GetValueOrDefault(id) == act)
+                        copy[profile].Remove(id);
+                    else
+                        copy[profile][id] = act;
+                    cfg.Profiles = copy;
+                    cfg.Touch();
+                    app.SaveSoon();
+                }
                 RefreshTips();
             };
-            Grid.SetColumn(combo, 1);
-            grid.Children.Add(label);
-            grid.Children.Add(combo);
-            row.Child = grid;
+            var row = MapRow(label, combo);
             rowsPanel.Children.Add(row);
             rows[id] = (row, combo);
         }
@@ -512,12 +542,20 @@ public partial class MainWindow : Window
 
     void ResetButtons()
     {
+        if (cfg.FindAppProfile(editProfile) is { } prof)
+        {
+            ChangeProfile(prof.Id, x => x.Buttons[rowsProfile] = []);
+            RebuildRows();
+            RefreshTips();
+            app.Notify($"\"{prof.Name}\" uses the Default buttons again", Tone.Info, important: true);
+            return;
+        }
         var copy = cfg.Profiles.ToDictionary(kv => kv.Key, kv => new Dictionary<string, string>(kv.Value));
         copy[rowsProfile] = [];
         cfg.Profiles = copy;
         cfg.Touch();
         app.SaveSoon();
-        BuildRows(rowsProfile, rows.Keys.ToList());
+        RebuildRows();
         RefreshTips();
         app.Notify("Buttons reset to the defaults", Tone.Info, important: true);
     }
@@ -793,6 +831,10 @@ public partial class MainWindow : Window
         Section(p, "Feedback");
         SwitchRow(p, "On-screen notifications", "A small pop-up when you pause, resume, switch profile or plug the controller in.",
                   () => cfg.Notifications, v => cfg.Notifications = v);
+        SwitchRow(p, "Highlight the cursor on resume", "A ring briefly closes in on the cursor so you can find it right away.",
+                  () => cfg.LocateOnResume, v => cfg.LocateOnResume = v);
+        SwitchRow(p, "Crosshair in precision mode", "Thin lines show exactly where the cursor is while the precision button is held.",
+                  () => cfg.Crosshair, v => cfg.Crosshair = v);
         Section(p, "Gaming");
         SwitchRow(p, "Auto-pause in fullscreen games",
                   "Mouse mode turns off while a fullscreen app is focused and comes back when you leave it. Press your pause button to override it for that window.",
@@ -808,6 +850,12 @@ public partial class MainWindow : Window
         bar.Children.Add(Btn("Report a problem", () => OpenUrl(App.IssuesUrl + "/new")));
         bar.Children.Add(Btn("Open log folder", () => App.OpenFolder(Paths.DataDir)));
         p.Children.Add(bar);
+        Section(p, "Backup");
+        Note(p, "Save every setting and profile to one file - to keep it safe or move it to another PC.");
+        var bk = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+        bk.Children.Add(Btn("Back up settings…", BackupSettings));
+        bk.Children.Add(Btn("Restore from file…", ImportFile));
+        p.Children.Add(bk);
         var bottom = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 22, 0, 0) };
         bottom.Children.Add(Btn("Reset all settings", ResetAll));
         p.Children.Add(bottom);
@@ -823,27 +871,12 @@ public partial class MainWindow : Window
 
     void ResetAll()
     {
-        if (MessageBox.Show(this, "Reset every setting to its default? Your per-app profiles are kept.", "Reset all settings",
+        if (MessageBox.Show(this, "Reset every setting to its default? Your per-app profiles and controller setups are kept.", "Reset all settings",
                             MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
             return;
-        var fresh = SettingsStore.Merge(null);
-        foreach (var prop in typeof(Settings).GetProperties().Where(pr => pr.CanWrite && pr.GetSetMethod() is not null))
-        {
-            if (prop.Name is nameof(Settings.TrayHintShown) or nameof(Settings.Onboarded) or nameof(Settings.Geometry)
-                or nameof(Settings.AppProfiles) or nameof(Settings.KbV1) or nameof(Settings.StartWithWindows)
-                or nameof(Settings.AdminMode) or nameof(Settings.LastUpdateCheck) or nameof(Settings.SkipVersion))
-                continue;
-            prop.SetValue(cfg, prop.GetValue(fresh));
-        }
-        cfg.Touch();
-        Theme.Apply(cfg);
-        app.OnAccentChanged();
-        ApplyScale();
-        app.SaveSoon();
-        rowsKey = null;
-        BuildPages();
-        ShowTab(current);
-        OnStatus(app.Status);
+        // profiles and button setups are the person's own work: a reset keeps them
+        ApplySettings(SettingsStore.Merge(null), ["tray_hint_shown", "onboarded", "geometry", "app_profiles", "kb_v1", "start_with_windows",
+                                                  "admin_mode", "last_update_check", "skip_version", "custom_mappings"]);
         app.Notify("All settings reset (profiles kept)", Tone.Info, important: true);
     }
 }

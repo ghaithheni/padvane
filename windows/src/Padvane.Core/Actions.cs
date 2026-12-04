@@ -60,6 +60,29 @@ public static class Actions
 
     public static bool IsKnown(string? id) => id is not null && Label.ContainsKey(id);
 
+    /// <summary>Actions that fit the quick menu (one press, nothing held).</summary>
+    public static readonly (string Id, string Label)[] OneShot = [.. All.Where(a => !Hold.Contains(a.Id))];
+
+    public static readonly string[] RadialSlots = ["Top", "Top-right", "Right", "Bottom-right", "Bottom", "Bottom-left", "Left", "Top-left"];
+
+    /// <summary>Starting points for a new app profile: which programs it covers and its button changes.</summary>
+    public static readonly (string Name, string[] Apps, Dictionary<string, Dictionary<string, string>> Buttons)[] ProfileTemplates =
+    [
+        ("Browser", ["chrome.exe", "msedge.exe", "firefox.exe", "opera.exe", "brave.exe", "vivaldi.exe"],
+         new()
+         {
+             ["generic"] = new() { ["7"] = "prev_tab", ["8"] = "next_tab", ["3"] = "new_tab", ["9"] = "close_tab" },
+             ["xinput"] = new() { ["LT"] = "prev_tab", ["RT"] = "next_tab", ["Y"] = "new_tab", ["Back"] = "close_tab" },
+         }),
+        ("Video player", ["vlc.exe", "mpc-hc64.exe", "mpc-hc.exe", "mpc-be64.exe", "potplayermini64.exe", "wmplayer.exe", "video.ui.exe", "microsoft.media.player.exe"],
+         new()
+         {
+             ["generic"] = new() { ["3"] = "play_pause", ["Up"] = "vol_up", ["Down"] = "vol_down", ["7"] = "prev_track", ["8"] = "next_track", ["9"] = "f_key" },
+             ["xinput"] = new() { ["Y"] = "play_pause", ["Up"] = "vol_up", ["Down"] = "vol_down", ["LT"] = "prev_track", ["RT"] = "next_track", ["Back"] = "f_key" },
+         }),
+        ("Blank", [], new() { ["generic"] = [], ["xinput"] = [] }),
+    ];
+
     public static readonly string[] DefaultRadial =
         ["keyboard", "start_menu", "task_view", "show_desktop", "screenshot", "close_window", "play_pause", "mute"];
 

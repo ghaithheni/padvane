@@ -99,6 +99,10 @@ internal static unsafe partial class User32
     [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
     public static partial nint FindWindowW(string? cls, string? title);
     [LibraryImport("user32.dll")] public static partial int PostMessageW(nint hwnd, uint msg, nint w, nint l);
+    [LibraryImport("user32.dll")] public static partial int EnumWindows(delegate* unmanaged<nint, nint, int> callback, nint param);
+    [LibraryImport("user32.dll")] public static partial int IsWindowVisible(nint hwnd);
+    [LibraryImport("user32.dll")] public static partial int GetWindowTextW(nint hwnd, char* buf, int max);
+    [LibraryImport("user32.dll")] public static partial nint GetWindowLongPtrW(nint hwnd, int index);
     [LibraryImport("user32.dll")] public static partial int PeekMessageW(out MSG msg, nint hwnd, uint min, uint max, uint remove);
     [LibraryImport("user32.dll")] public static partial int TranslateMessage(in MSG msg);
     [LibraryImport("user32.dll")] public static partial nint DispatchMessageW(in MSG msg);

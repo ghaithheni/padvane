@@ -56,6 +56,13 @@ public partial class App : Application
             a.SetObserved();
         };
 
+#if DEBUG
+        if (Array.IndexOf(e.Args, "--render") is var r and >= 0 && r + 2 < e.Args.Length)
+        {
+            RenderPages(e.Args[r + 1], e.Args[r + 2], e.Args[(r + 3)..]);
+            return;
+        }
+#endif
         if (!TakeInstanceLock())
         {
             Shutdown();
@@ -145,6 +152,52 @@ public partial class App : Application
 
     public void ShowWindow() => window?.ShowFront();
 
+#if DEBUG
+    bool rendering;
+
+    /// <summary>
+    /// Development only: draws pages of the window into PNG files, off-screen and without focus. It uses its own
+    /// settings file, no controller and no mouse control, and never takes the single-instance lock, so it can run
+    /// next to a working copy without disturbing it. Pages are "Tab" or "Tab:profileIndex".
+    /// </summary>
+    void RenderPages(string settingsFile, string outDir, string[] pages)
+    {
+        rendering = true;
+        Cfg = SettingsStore.Load(settingsFile);
+        Theme.Apply(Cfg);
+        Engine = new Engine(Cfg, desktop, new NoPads());
+        window = new MainWindow(this)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual, Left = -30000, Top = 0, ShowActivated = false, ShowInTaskbar = false,
+        };
+        window.Show();
+        Dispatcher.BeginInvoke(() =>
+        {
+            foreach (var page in pages)
+            {
+                var parts = page.Split(':');
+                window.OpenTab(parts[0], parts.Length > 1 ? parts[1] : null);
+                window.UpdateLayout();
+                Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                var root = window;
+                var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                bmp.Render(root);
+                var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+                using var f = File.Create(Path.Combine(outDir, page.Replace(':', '_') + ".png"));
+                png.Save(f);
+            }
+            Shutdown();
+        }, DispatcherPriority.ApplicationIdle);
+    }
+
+    sealed class NoPads : IPadProvider
+    {
+        public IPad? Find() => null;
+        public string? Link() => null;
+    }
+#endif
+
     public void Quit()
     {
         if (exiting)
@@ -169,6 +222,10 @@ public partial class App : Application
 
     void SaveNow()
     {
+#if DEBUG
+        if (rendering)
+            return;
+#endif
         saveTimer.Stop();
         SettingsStore.Save(Cfg, Paths.ConfigFile);
     }

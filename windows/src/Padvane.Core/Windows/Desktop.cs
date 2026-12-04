@@ -126,6 +126,42 @@ public sealed class WindowsDesktop : IDesktop
         return r.Left <= m.Left && r.Top <= m.Top && r.Right >= m.Right && r.Bottom >= m.Bottom;
     }
 
+    [ThreadStatic] static List<nint>? enumerated;
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly]
+    static int CollectWindow(nint h, nint _)
+    {
+        enumerated?.Add(h);
+        return 1;
+    }
+
+    /// <summary>Programs with a visible window, one entry each: (exe, window title), sorted by exe.</summary>
+    public static unsafe IReadOnlyList<(string Exe, string Title)> RunningApps()
+    {
+        var windows = enumerated = [];
+        try { User32.EnumWindows(&CollectWindow, 0); }
+        finally { enumerated = null; }
+        var apps = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        char* buf = stackalloc char[256];
+        foreach (var h in windows)
+        {
+            if (User32.IsWindowVisible(h) == 0 || (User32.GetWindowLongPtrW(h, -20) & 0x80) != 0)   // skip tool windows
+                continue;
+            int n = User32.GetWindowTextW(h, buf, 256);
+            string title = new string(buf, 0, Math.Max(0, n)).Trim();
+            if (title.Length == 0)
+                continue;
+            User32.GetWindowThreadProcessId(h, out uint pid);
+            if (pid == OwnPid)
+                continue;
+            string exe = ProcessExe(pid);
+            if (exe is "" or "explorer.exe" or "textinputhost.exe" or "applicationframehost.exe")
+                continue;
+            apps.TryAdd(exe, title);
+        }
+        return [.. apps.Select(kv => (kv.Key, kv.Value))];
+    }
+
     static unsafe string ProcessExe(uint pid)
     {
         nint h = Kernel32.OpenProcess(0x1000, 0, pid);   // PROCESS_QUERY_LIMITED_INFORMATION
