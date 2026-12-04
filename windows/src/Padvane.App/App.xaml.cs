@@ -242,7 +242,7 @@ public partial class App : Application
             WindowStartupLocation = WindowStartupLocation.Manual, Left = -30000, Top = 0, ShowActivated = false, ShowInTaskbar = false,
         };
         window.Show();
-        Dispatcher.BeginInvoke(() =>
+        Dispatcher.BeginInvoke(async () =>
         {
             foreach (var page in pages)
             {
@@ -264,7 +264,8 @@ public partial class App : Application
                 else
                     window.OpenTab(parts[0], parts.Length > 1 ? parts[1] : null);
                 root.UpdateLayout();
-                Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                await Task.Delay(400);   // let animations settle
+                root.UpdateLayout();
                 var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
                 bmp.Render(root);
                 var png = new System.Windows.Media.Imaging.PngBitmapEncoder();

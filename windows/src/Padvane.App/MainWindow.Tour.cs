@@ -53,10 +53,10 @@ public partial class MainWindow
 
     void BuildTour()
     {
-        tourLayer = new Grid { Background = new SolidColorBrush(Color.FromArgb(0x99, 0, 0, 0)), Margin = new Thickness(-18) };   // cover the window margin too
-        Grid.SetRowSpan(tourLayer, 3);
-        var card = new Border { CornerRadius = new CornerRadius(12), Padding = new Thickness(26, 20, 26, 20), Width = 540, VerticalAlignment = VerticalAlignment.Center, BorderThickness = new Thickness(1) };
-        card.SetResourceReference(Border.BackgroundProperty, "Panel");
+        tourLayer = new Grid { Background = new SolidColorBrush(Color.FromArgb(0x99, 0, 0, 0)), };
+        Grid.SetColumnSpan(tourLayer, 2);
+        var card = new Border { CornerRadius = new CornerRadius(14), Padding = new Thickness(26, 20, 26, 20), Width = 540, VerticalAlignment = VerticalAlignment.Center, BorderThickness = new Thickness(1) };
+        card.SetResourceReference(Border.BackgroundProperty, "Tile");
         card.SetResourceReference(Border.BorderBrushProperty, "Accent");
         var stack = new StackPanel();
         var head = new DockPanel();

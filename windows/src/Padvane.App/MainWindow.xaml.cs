@@ -12,7 +12,16 @@ namespace Padvane.App;
 
 public partial class MainWindow : Window
 {
-    static readonly string[] TabNames = ["Movement", "Buttons", "Profiles", "Controller", "Appearance", "Options"];
+    static readonly (string Name, string Glyph, string Title, string Sub)[] Tabs =
+    [
+        ("Home", "\uE80F", "Your controller", ""),
+        ("Movement", "\uE962", "Movement", "How the cursor and scrolling feel."),
+        ("Buttons", "\uE7FC", "Buttons", "Choose what each button does, and what the quick menu holds."),
+        ("Profiles", "\uE71D", "Profiles", "Layouts that switch on by themselves while certain apps are in front."),
+        ("Controller", "\uE772", "Controller", "Connection, vibration and the on-screen overlay."),
+        ("Appearance", "\uE790", "Appearance", "Theme, colour and text size."),
+        ("Options", "\uE713", "Options", "Startup, admin rights, updates, backups and help."),
+    ];
 
     readonly App app;
     readonly Settings cfg;
@@ -20,7 +29,9 @@ public partial class MainWindow : Window
     readonly DispatcherTimer liveTimer = new() { Interval = TimeSpan.FromMilliseconds(33) };
     readonly Dictionary<string, RadioButton> tabs = [];
     readonly Dictionary<string, FrameworkElement> pages = [];
-    string current = "Movement";
+    string current = "Home";
+    readonly ControllerMap homeMap;
+    readonly TextBlock Info = new() { TextAlignment = TextAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 560, Margin = new Thickness(0, 6, 0, 0) };
 
     // Buttons tab
     readonly Dictionary<string, (Border Row, ComboBox Combo)> rows = [];
@@ -39,14 +50,15 @@ public partial class MainWindow : Window
         ApplyScale();
         RestoreGeometry();
 
-        ViewHost.Content = view;
+        homeMap = new ControllerMap(view);
+        homeMap.ButtonClicked += id => { ShowTab("Buttons"); FocusRow(id, open: true); };
         view.HoverChanged += UpdateInfo;
         view.ButtonClicked += id => { ShowTab("Buttons"); FocusRow(id, open: true); };
         PauseBtn.Click += (_, _) => app.Engine.Send(new ToggleCommand());
 
-        foreach (var name in TabNames)
+        foreach (var (name, glyph, _, _) in Tabs)
         {
-            var tab = new RadioButton { Content = name, Style = (Style)FindResource("Tab"), GroupName = "tabs" };
+            var tab = new RadioButton { Content = name, Tag = glyph, Style = (Style)FindResource("NavItem"), GroupName = "tabs" };
             tab.Checked += (_, _) => ShowTab(name);
             TabBar.Children.Add(tab);
             tabs[name] = tab;
@@ -96,7 +108,7 @@ public partial class MainWindow : Window
     {
         double s = Math.Clamp(cfg.UiScale, 1.0, 1.5);
         Root.LayoutTransform = s == 1.0 ? Transform.Identity : new ScaleTransform(s, s);
-        MinWidth = 880 * s;
+        MinWidth = 900 * s;
         MinHeight = 680 * s;
         if (Width < MinWidth) Width = MinWidth;
         if (Height < MinHeight) Height = MinHeight;
@@ -133,25 +145,25 @@ public partial class MainWindow : Window
     {
         bool effective = st.Enabled && !st.AutoPaused;
         var prof = cfg.FindAppProfile(st.AppProfile);
-        string kind = st.Kind + (st.Recognized ? "" : "   ·   needs setup") + (prof is null ? "" : $"   ·   Profile: {prof.Name}");
+        string kind = st.Kind + (st.Recognized ? "" : "\nNeeds a one-time setup") + (prof is null ? "" : $"\nUsing the {prof.Name} profile");
         if (!st.Connected)
         {
-            SetPill("●  No controller", "Panel2", "Muted");
-            Sub.Text = "Plug in a controller - it's picked up automatically";
+            SetPill("No controller", "Muted");
+            Sub.Text = "Plug one in or pair it over Bluetooth - it's picked up automatically.";
         }
         else if (st.AutoPaused)
         {
-            SetPill("●  Paused  ·  fullscreen app", "WarnBg", "Warn");
+            SetPill("Paused for a fullscreen app", "Warn");
             Sub.Text = kind;
         }
         else if (st.Enabled)
         {
-            SetPill("●  Active", "AccentBg", "Accent");
+            SetPill("Active", "Accent");
             Sub.Text = kind;
         }
         else
         {
-            SetPill("●  Paused", "WarnBg", "Warn");
+            SetPill("Paused", "Warn");
             Sub.Text = kind;
         }
         PauseBtn.Content = effective ? "Pause" : "Resume";
@@ -172,6 +184,8 @@ public partial class MainWindow : Window
         RefreshTips();
         RefreshControllerPage();
         UpdateInfo();
+        if (current == "Home")
+            PageSub.Text = HomeSub(st);
         if (tourActive)
             RefreshTour();
         if (current == "Profiles" && (st.Connected ? st.AppProfile : null) != shownActive)
@@ -185,11 +199,10 @@ public partial class MainWindow : Window
             ? ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Back", "Start", "LS", "RS", "Up", "Down", "Left", "Right"]
             : [.. Enumerable.Range(1, 14).Select(i => i.ToString()), "Up", "Down", "Left", "Right"];
 
-    void SetPill(string text, string bg, string fg)
+    void SetPill(string text, string color)
     {
         PillText.Text = text;
-        Pill.SetResourceReference(Border.BackgroundProperty, bg);
-        PillText.SetResourceReference(TextBlock.ForegroundProperty, fg);
+        StatusDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, color);
     }
 
     void UpdateChip(EngineStatus st)
@@ -221,9 +234,11 @@ public partial class MainWindow : Window
         var st = app.Status;
         view.Refresh(live, st.Enabled && !st.AutoPaused, cfg.Deadzone / 100.0, cfg.SwapSticks);
         TourWatch(live, st);
+        if (current == "Home")
+            homeMap.Refresh(live, cfg.Deadzone / 100.0, cfg.SwapSticks);
         if (current == "Buttons")
             foreach (var (id, (row, _)) in rows)
-                row.SetResourceReference(Border.BackgroundProperty, live.Pressed(id) ? "AccentBg" : "Panel");
+                row.SetResourceReference(Border.BackgroundProperty, live.Pressed(id) ? "AccentBg" : "Tile");
     }
 
     void UpdateInfo()
@@ -233,43 +248,38 @@ public partial class MainWindow : Window
         if (view.Hovered is { } id)
         {
             var map = cfg.Mapping(profile, st.AppProfile);
-            Info.Text = $"{Actions.ButtonLabel(profile, id, style)}:  {Actions.Label.GetValueOrDefault(map.GetValueOrDefault(id, "none"), "?")}\nClick to change it.";
+            Info.Text = $"{Actions.ButtonLabel(profile, id, style)}: {Actions.Label.GetValueOrDefault(map.GetValueOrDefault(id, "none"), "?")}. Click it to change it.";
         }
         else
             Info.Text = st.Connected && !st.Recognized
-                ? "This controller isn't one we know yet. Set it up once on the Controller tab so every button works as labelled."
+                ? "This controller is new to Padvane. Set it up once on the Controller page so every button works as labelled."
                 : st.Connected
-                ? "Press a button - or hover over one - to see what it does."
-                : "No controller connected yet. Plug one in with a USB cable or pair it over Bluetooth.";
+                ? "Press a button to see its label light up. Click a label to change what it does."
+                : "These are the buttons of a typical controller. Plug yours in to see its own layout.";
     }
 
-    void RefreshTips()
+    /// <summary>Redraws the labels on the Home picture (and anything else that names what buttons do).</summary>
+    void RefreshTips() => homeMap.Update(cfg, view.Profile ?? "xinput", style, app.Status.AppProfile);
+
+    static string HomeSub(EngineStatus st)
     {
-        Tips.Children.Clear();
-        Tips.RowDefinitions.Clear();
-        string profile = view.Profile ?? "xinput";
-        var map = cfg.Mapping(profile, app.Status.AppProfile);
-        var lines = new List<(string, string)>
-        {
-            ("Left stick", cfg.SwapSticks ? "Scroll" : "Move cursor"),
-            ("Right stick", cfg.SwapSticks ? "Move cursor" : "Scroll"),
-        };
-        string[] ids = profile == "xinput" ? ["A", "B", "X", "RS", "Start", "LB", "RB"] : ["2", "1", "4", "13", "10", "5", "6"];
-        foreach (var id in ids)
-            if (map.GetValueOrDefault(id, "none") is var act && act != "none")
-                lines.Add((Actions.ShortLabel(profile, id, style), Actions.ShortAction(act)));
-        for (int i = 0; i < lines.Count; i++)
-        {
-            Tips.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var k = new TextBlock { Text = lines[i].Item1, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 3, 0, 3) };
-            k.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
-            var v = new TextBlock { Text = lines[i].Item2, Margin = new Thickness(0, 3, 0, 3), TextTrimming = TextTrimming.CharacterEllipsis };
-            Grid.SetRow(k, i);
-            Grid.SetRow(v, i);
-            Grid.SetColumn(v, 1);
-            Tips.Children.Add(k);
-            Tips.Children.Add(v);
-        }
+        if (!st.Connected)
+            return "No controller connected yet.";
+        string link = st.Link switch { "bluetooth" => " over Bluetooth", "wireless" => " wirelessly", "usb" => " by USB", _ => "" };
+        string state = st.AutoPaused ? "Paused while a fullscreen app is in front." : st.Enabled ? "It's moving the mouse." : "Mouse control is paused.";
+        return $"{st.Kind} is connected{link}. {state}";
+    }
+
+    FrameworkElement BuildHome()
+    {
+        var p = new StackPanel { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 18, 18, 24) };
+        p.Children.Add(homeMap);
+        Info.Style = (Style)FindResource("Small");
+        Info.FontSize = 13;
+        Info.TextAlignment = TextAlignment.Center;
+        p.Children.Add(Info);
+        RefreshTips();
+        return new ScrollViewer { Content = p, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
     }
 
     // ---------------- pages ----------------
@@ -279,6 +289,9 @@ public partial class MainWindow : Window
         if (tabs[name].IsChecked != true)
             tabs[name].IsChecked = true;
         Page.Content = pages[name];
+        var tab = Tabs.First(t => t.Name == name);
+        PageTitle.Text = tab.Title;
+        PageSub.Text = name == "Home" ? HomeSub(app.Status) : tab.Sub;
         if (name != "Buttons")
             EndListen();
         if (name == "Controller")
@@ -291,23 +304,53 @@ public partial class MainWindow : Window
 
     void BuildPages()
     {
+        pages["Home"] = BuildHome();
         pages["Movement"] = BuildMovement();
         pages["Buttons"] = BuildButtons();
         pages["Profiles"] = BuildProfiles();
         pages["Controller"] = BuildController();
         pages["Appearance"] = BuildAppearance();
         pages["Options"] = BuildOptions();
+        foreach (var page in pages.Values)
+            if (page is ScrollViewer { Content: Panel panel })
+                GroupTiles(panel);
+    }
+
+    /// <summary>A settings row: one tile of a group.</summary>
+    static Border Tile(UIElement content, Thickness? padding = null)
+    {
+        var b = new Border { Tag = "tile", Padding = padding ?? new Thickness(18, 13, 16, 13), Child = content };
+        b.SetResourceReference(Border.BackgroundProperty, "Tile");
+        return b;
+    }
+
+    /// <summary>Joins neighbouring tiles into one rounded group with hairline gaps between them.</summary>
+    static void GroupTiles(Panel panel)
+    {
+        var kids = panel.Children.OfType<FrameworkElement>().ToList();
+        for (int i = 0; i < kids.Count; i++)
+        {
+            if (kids[i] is not Border { Tag: "tile" } t)
+                continue;
+            bool prev = i > 0 && kids[i - 1] is Border { Tag: "tile" };
+            bool next = i + 1 < kids.Count && kids[i + 1] is Border { Tag: "tile" };
+            const double r = 10;
+            t.CornerRadius = new CornerRadius(prev ? 0 : r, prev ? 0 : r, next ? 0 : r, next ? 0 : r);
+            t.Margin = new Thickness(0, 0, 0, next ? 1.5 : 0);
+        }
     }
 
     static ScrollViewer Scroll(out StackPanel panel)
     {
-        panel = new StackPanel { Margin = new Thickness(0, 0, 12, 8) };
+        panel = new StackPanel { Margin = new Thickness(0, 0, 18, 28), MaxWidth = 820, HorizontalAlignment = HorizontalAlignment.Stretch };
         return new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
     }
 
     TextBlock Section(Panel p, string text)
     {
-        var t = new TextBlock { Text = text.ToUpperInvariant(), Style = (Style)FindResource("Section") };
+        var t = new TextBlock { Text = text, Style = (Style)FindResource("Section") };
+        if (p.Children.Count == 0)
+            t.Margin = new Thickness(2, 8, 0, 10);
         p.Children.Add(t);
         return t;
     }
@@ -329,7 +372,7 @@ public partial class MainWindow : Window
     void SliderRow(Panel p, string title, double min, double max, double step, Func<double> get, Action<double> set,
                    Func<double, string> fmt, string hint)
     {
-        var box = new StackPanel { Margin = new Thickness(0, 4, 0, 10) };
+        var box = new StackPanel();
         var head = new DockPanel();
         var val = new TextBlock { FontWeight = FontWeights.SemiBold, Text = fmt(get()) };
         val.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
@@ -351,12 +394,12 @@ public partial class MainWindow : Window
         box.Children.Add(head);
         box.Children.Add(slider);
         box.Children.Add(new TextBlock { Text = hint, Style = (Style)FindResource("Small") });
-        p.Children.Add(box);
+        p.Children.Add(Tile(box));
     }
 
     ToggleButton SwitchRow(Panel p, string title, string? desc, Func<bool> get, Action<bool> set)
     {
-        var row = new DockPanel { Margin = new Thickness(0, 6, 0, 6) };
+        var row = new DockPanel { Background = Brushes.Transparent, Cursor = Cursors.Hand };
         var sw = new ToggleButton { Style = (Style)FindResource("Switch"), IsChecked = get(), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
         AutomationProps(sw, title);
         sw.Click += (_, _) =>
@@ -377,7 +420,7 @@ public partial class MainWindow : Window
         var text = new StackPanel();
         text.Children.Add(new TextBlock { Text = title, Style = (Style)FindResource("H") });
         if (desc is not null)
-            text.Children.Add(new TextBlock { Text = desc, Style = (Style)FindResource("Small"), Margin = new Thickness(0, 2, 0, 0) });
+            text.Children.Add(new TextBlock { Text = desc, Style = (Style)FindResource("Small"), Margin = new Thickness(0, 3, 0, 0) });
         row.Children.Add(text);
         row.MouseLeftButtonUp += (_, e) =>
         {
@@ -387,7 +430,7 @@ public partial class MainWindow : Window
                 sw.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             }
         };
-        p.Children.Add(row);
+        p.Children.Add(Tile(row));
         return sw;
     }
 
@@ -401,8 +444,8 @@ public partial class MainWindow : Window
 
     void Segmented(Panel p, string title, (string Label, string Value)[] options, Func<string> get, Action<string> set)
     {
-        p.Children.Add(new TextBlock { Text = title, Style = (Style)FindResource("H"), Margin = new Thickness(0, 4, 0, 6) });
-        var border = new Border { CornerRadius = new CornerRadius(7), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 12) };
+        var row = new DockPanel();
+        var border = new Border { CornerRadius = new CornerRadius(9), HorizontalAlignment = HorizontalAlignment.Right };
         border.SetResourceReference(Border.BackgroundProperty, "Panel2");
         var bar = new StackPanel { Orientation = Orientation.Horizontal };
         string group = "seg_" + title;
@@ -413,7 +456,10 @@ public partial class MainWindow : Window
             bar.Children.Add(rb);
         }
         border.Child = bar;
-        p.Children.Add(border);
+        DockPanel.SetDock(border, Dock.Right);
+        row.Children.Add(border);
+        row.Children.Add(new TextBlock { Text = title, Style = (Style)FindResource("H"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) });
+        p.Children.Add(Tile(row, new Thickness(18, 9, 9, 9)));
     }
 
     static void AutomationProps(FrameworkElement e, string name) =>
@@ -542,6 +588,7 @@ public partial class MainWindow : Window
             rowsPanel.Children.Add(row);
             rows[id] = (row, combo);
         }
+        GroupTiles(rowsPanel);
     }
 
     void ResetButtons()
@@ -737,7 +784,9 @@ public partial class MainWindow : Window
 
     StackPanel Card(Panel parent, string background)
     {
-        var border = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 0, 0, 8) };
+        if (background == "Panel2")
+            background = "Tile";
+        var border = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(18, 15, 18, 15), Margin = new Thickness(0, 0, 0, 8) };
         border.SetResourceReference(Border.BackgroundProperty, background);
         var inner = new StackPanel();
         border.Child = inner;
@@ -818,11 +867,11 @@ public partial class MainWindow : Window
     {
         var sv = Scroll(out var p);
         Segmented(p, "Theme", [("Dark", "dark"), ("Light", "light")], () => cfg.Theme, v => { cfg.Theme = v; Theme.Apply(cfg); });
-        p.Children.Add(new TextBlock { Text = "Accent colour", Style = (Style)FindResource("H"), Margin = new Thickness(0, 4, 0, 8) });
-        var swatches = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
+        var swatches = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         foreach (var (name, dark, light) in Theme.Accents)
         {
-            var dot = new Ellipse { Width = 26, Height = 26, Fill = new SolidColorBrush(Theme.Parse(dark)), StrokeThickness = 3, Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 10, 0), ToolTip = char.ToUpper(name[0]) + name[1..] };
+            var dot = new Ellipse { Width = 28, Height = 28, Fill = new SolidColorBrush(Theme.Parse(Theme.Dark ? dark : light)), StrokeThickness = 3, Cursor = Cursors.Hand, Margin = new Thickness(10, 0, 0, 0), ToolTip = char.ToUpper(name[0]) + name[1..] };
+            Theme.Changed += () => dot.Fill = new SolidColorBrush(Theme.Parse(Theme.Dark ? dark : light));
             void Mark() => dot.Stroke = cfg.Accent == name ? Theme.B("Text") : Brushes.Transparent;
             Mark();
             Theme.Changed += Mark;
@@ -835,7 +884,11 @@ public partial class MainWindow : Window
             };
             swatches.Children.Add(dot);
         }
-        p.Children.Add(swatches);
+        var accentRow = new DockPanel();
+        DockPanel.SetDock(swatches, Dock.Right);
+        accentRow.Children.Add(swatches);
+        accentRow.Children.Add(new TextBlock { Text = "Accent colour", Style = (Style)FindResource("H"), VerticalAlignment = VerticalAlignment.Center });
+        p.Children.Add(Tile(accentRow, new Thickness(18, 12, 14, 12)));
         Segmented(p, "Text size", Theme.Sizes.Select(s => (s.Label, s.Scale.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture))).ToArray(),
                   () => cfg.UiScale.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture),
                   v => { cfg.UiScale = double.Parse(v, System.Globalization.CultureInfo.InvariantCulture); ApplyScale(); });

@@ -137,6 +137,7 @@ public partial class MainWindow
             label.Children.Add(new TextBlock { Text = Actions.RadialSlots[slot], FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
             p.Children.Add(MapRow(label, combo));
         }
+        GroupTiles(p);
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
         bar.Children.Add(Btn("Reset the quick menu", () =>
         {
@@ -165,11 +166,11 @@ public partial class MainWindow
 
     static Border MapRow(UIElement label, ComboBox combo)
     {
-        var row = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 5, 6, 5), Margin = new Thickness(0, 1, 0, 1) };
-        row.SetResourceReference(Border.BackgroundProperty, "Panel");
+        var row = new Border { Tag = "tile", Padding = new Thickness(18, 8, 10, 8) };
+        row.SetResourceReference(Border.BackgroundProperty, "Tile");
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(300) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(310) });
         Grid.SetColumn(combo, 1);
         grid.Children.Add(label);
         grid.Children.Add(combo);
@@ -184,13 +185,6 @@ public partial class MainWindow
     FrameworkElement BuildProfiles()
     {
         var outer = new DockPanel();
-        var intro = new TextBlock
-        {
-            Text = "Give apps their own button layout. It switches automatically when the app is in front.",
-            Style = (Style)FindResource("Small"), Margin = new Thickness(0, 6, 0, 12),
-        };
-        DockPanel.SetDock(intro, Dock.Top);
-        outer.Children.Add(intro);
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(220) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1) });
@@ -232,7 +226,7 @@ public partial class MainWindow
         {
             bool on = id == selProfile;
             var row = new Border { CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 1, 0, 1), Cursor = Cursors.Hand, BorderThickness = new Thickness(3, 0, 0, 0) };
-            row.SetResourceReference(Border.BackgroundProperty, on ? "Panel2" : "Panel");
+            row.SetResourceReference(Border.BackgroundProperty, on ? "Tile" : "Panel");
             row.SetResourceReference(Border.BorderBrushProperty, on ? "Accent" : "Panel");
             var text = new StackPanel { Margin = new Thickness(10, 6, 8, 6) };
             var head = new StackPanel { Orientation = Orientation.Horizontal };
@@ -370,7 +364,7 @@ public partial class MainWindow
         typed.KeyDown += (_, e) => { if (e.Key == Key.Enter) AddTyped(); };
         var add = Btn("Add", AddTyped);
         add.Margin = new Thickness(8, 0, 0, 0);
-        var typedRow = new DockPanel { MaxWidth = 380, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var typedRow = new DockPanel { MaxWidth = 380, HorizontalAlignment = HorizontalAlignment.Left, Width = 380 };
         DockPanel.SetDock(add, Dock.Right);
         typedRow.Children.Add(add);
         typedRow.Children.Add(typed);

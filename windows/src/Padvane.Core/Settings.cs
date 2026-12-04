@@ -40,7 +40,7 @@ public sealed class Settings
     [JsonPropertyName("kb_v1")] public bool KbV1 { get; set; }
     public List<string> RadialItems { get; set; } = [.. Actions.DefaultRadial];
     public string Theme { get; set; } = "dark";
-    public string Accent { get; set; } = "green";
+    public string Accent { get; set; } = "cobalt";
     public double UiScale { get; set; } = 1.0;
     public bool Momentum { get; set; } = true;
     public bool Magnet { get; set; } = true;

@@ -7,27 +7,29 @@ namespace Padvane.App;
 /// <summary>Colours as application resources (used with DynamicResource, so a theme change updates everything live).</summary>
 public static class Theme
 {
+    // Graphite (dark) and Chalk (light). Bg is the navigation rail, Panel the page, Tile a group of settings on it,
+    // Panel2 the controls themselves. Body/Deep colour the controller picture.
     static readonly Dictionary<string, Dictionary<string, string>> Palettes = new()
     {
         ["dark"] = new()
         {
-            ["Bg"] = "#0e1014", ["Panel"] = "#161920", ["Panel2"] = "#1f232c", ["Border"] = "#2a2f3a", ["Text"] = "#e8eaf0",
-            ["Muted"] = "#8a92a6", ["Body"] = "#1a1e26", ["Deep"] = "#12151b", ["ToastBg"] = "#1b1f27",
-            ["Warn"] = "#fbbf24", ["WarnBg"] = "#352a0c", ["Info"] = "#60a5fa", ["Danger"] = "#f87171",
+            ["Bg"] = "#191c23", ["Panel"] = "#20242d", ["Tile"] = "#282d38", ["Panel2"] = "#323846", ["Border"] = "#3b4252",
+            ["Text"] = "#edf0f5", ["Muted"] = "#9aa3b5", ["Body"] = "#2b313d", ["Deep"] = "#1d2129", ["ToastBg"] = "#262b35",
+            ["Warn"] = "#f5b84a", ["WarnBg"] = "#3a3020", ["Info"] = "#7cb3ff", ["Danger"] = "#ff8a8a",
         },
         ["light"] = new()
         {
-            ["Bg"] = "#eceff4", ["Panel"] = "#ffffff", ["Panel2"] = "#eef1f6", ["Border"] = "#d3d9e3", ["Text"] = "#161a22",
-            ["Muted"] = "#5f6779", ["Body"] = "#e4e8ef", ["Deep"] = "#f7f8fb", ["ToastBg"] = "#ffffff",
-            ["Warn"] = "#b45309", ["WarnBg"] = "#fdf0d5", ["Info"] = "#2563eb", ["Danger"] = "#dc2626",
+            ["Bg"] = "#e5e8ee", ["Panel"] = "#f3f5f8", ["Tile"] = "#ffffff", ["Panel2"] = "#e9ecf2", ["Border"] = "#d3d8e1",
+            ["Text"] = "#1a1e27", ["Muted"] = "#5d6679", ["Body"] = "#dfe3ea", ["Deep"] = "#ffffff", ["ToastBg"] = "#ffffff",
+            ["Warn"] = "#a5590a", ["WarnBg"] = "#fbefd9", ["Info"] = "#2563eb", ["Danger"] = "#c62f2f",
         },
     };
 
-    /// <summary>accent name -> (colour on dark, colour on light)</summary>
+    /// <summary>accent name -> (colour on dark, colour on light). The names are stored in settings: keep them.</summary>
     public static readonly (string Name, string Dark, string Light)[] Accents =
     [
-        ("green", "#4ade80", "#16a34a"), ("blue", "#60a5fa", "#2563eb"), ("purple", "#a78bfa", "#7c3aed"),
-        ("orange", "#fb923c", "#ea580c"), ("pink", "#f472b6", "#db2777"), ("teal", "#2dd4bf", "#0d9488"),
+        ("cobalt", "#8297ff", "#3a52e0"), ("green", "#5dd39e", "#11845a"), ("teal", "#4fcfd8", "#0b8590"),
+        ("purple", "#b294ff", "#7244dc"), ("pink", "#ff8fb6", "#cc2f6b"), ("orange", "#ffb25e", "#bd5f08"),
     ];
 
     public static readonly (string Label, double Scale)[] Sizes = [("Normal", 1.0), ("Large", 1.12), ("Extra large", 1.25)];
@@ -66,7 +68,8 @@ public static class Theme
         Set("Accent", AccentColor);
         Set("AccentBg", Blend(panel, AccentColor, Dark ? 0.17 : 0.13));
         Set("AccentHi", Dark ? Blend(AccentColor, Colors.White, 0.35) : Blend(AccentColor, Colors.Black, 0.18));
-        Set("OnAccent", Dark ? Parse("#0e1014") : Colors.White);
+        Set("OnAccent", Dark ? Parse("#141720") : Colors.White);
+        Set("Focus", Dark ? Blend(AccentColor, Colors.White, 0.2) : AccentColor);
         Changed?.Invoke();
     }
 

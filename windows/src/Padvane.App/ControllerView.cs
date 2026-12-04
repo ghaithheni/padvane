@@ -134,6 +134,21 @@ internal sealed class ControllerView : Canvas
         }
     }
 
+    /// <summary>Where each drawn part sits, in picture coordinates: (part name, button id, centre).</summary>
+    public IEnumerable<(string El, string Id, Point Center)> Anchors()
+    {
+        foreach (var (el, e) in elements)
+        {
+            if (e.Id is null)
+                continue;
+            var c = e.Center ?? new Point(GetLeft(e.Shape) + e.Shape.Width / 2, GetTop(e.Shape) + e.Shape.Height / 2);
+            yield return (el, e.Id, c);
+        }
+    }
+
+    /// <summary>Centre of the D-pad.</summary>
+    public static Point DpadCenter => new(112, 128);
+
     /// <summary>Marks one button (or stick, for "LX".."RY") for the button setup.</summary>
     public void Highlight(string? id)
     {
