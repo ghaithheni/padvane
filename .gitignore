@@ -1,0 +1,9 @@
+# personal settings (created on first run)
+config.json
+
+# Python
+__pycache__/
+*.py[cod]
+
+# exported profiles / backups
+*.cmprofile
