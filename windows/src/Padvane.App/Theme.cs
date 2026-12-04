@@ -13,13 +13,13 @@ public static class Theme
     {
         ["dark"] = new()
         {
-            ["Bg"] = "#191c23", ["Panel"] = "#20242d", ["Tile"] = "#282d38", ["Panel2"] = "#323846", ["Border"] = "#3b4252",
+            ["Bg"] = "#191c23", ["Panel"] = "#20242d", ["Tile"] = "#282d38", ["TileHover"] = "#2f3441", ["Panel2"] = "#323846", ["Border"] = "#3b4252",
             ["Text"] = "#edf0f5", ["Muted"] = "#9aa3b5", ["Body"] = "#2b313d", ["Deep"] = "#1d2129", ["ToastBg"] = "#262b35",
             ["Warn"] = "#f5b84a", ["WarnBg"] = "#3a3020", ["Info"] = "#7cb3ff", ["Danger"] = "#ff8a8a",
         },
         ["light"] = new()
         {
-            ["Bg"] = "#e5e8ee", ["Panel"] = "#f3f5f8", ["Tile"] = "#ffffff", ["Panel2"] = "#e9ecf2", ["Border"] = "#d3d8e1",
+            ["Bg"] = "#e5e8ee", ["Panel"] = "#f3f5f8", ["Tile"] = "#ffffff", ["TileHover"] = "#f7f8fb", ["Panel2"] = "#e9ecf2", ["Border"] = "#d3d8e1",
             ["Text"] = "#1a1e27", ["Muted"] = "#5d6679", ["Body"] = "#dfe3ea", ["Deep"] = "#ffffff", ["ToastBg"] = "#ffffff",
             ["Warn"] = "#a5590a", ["WarnBg"] = "#fbefd9", ["Info"] = "#2563eb", ["Danger"] = "#c62f2f",
         },

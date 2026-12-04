@@ -257,32 +257,18 @@ public partial class App : Application
         window.SetResourceReference(System.Windows.Controls.Control.BackgroundProperty, "Bg");   // stands in for Mica off-screen
         Dispatcher.BeginInvoke(async () =>
         {
-            foreach (var page in pages)
+            foreach (var request in pages)
             {
+                string page = request;
+                // "Page#1920x1040" renders at that window size (still off-screen)
+                string[] sized = page.Split('#');
+                if (sized.Length == 2 && sized[1].Split('x') is [var sw, var sh] && double.TryParse(sw, out double ww) && double.TryParse(sh, out double wh))
+                    (window.Width, window.Height) = (ww, wh);
+                else
+                    (window.Width, window.Height) = (1040, 780);
+                page = sized[0];
                 var parts = page.Split(':');
                 Window root = window;
-                if (page.StartsWith("Snap", StringComparison.Ordinal))
-                {
-                    // the real window as Windows draws it (Mica, title area): shown briefly, without taking focus
-                    window.OpenTab(page.Length > 5 ? page[5..] : "Home", null);
-                    window.Left = 60;
-                    window.Top = 60;
-                    window.Topmost = true;
-                    window.Background = System.Windows.Media.Brushes.Transparent;   // the real Mica
-                    await Task.Delay(1500);
-                    NativeMethods.GetWindowRect(new System.Windows.Interop.WindowInteropHelper(window).Handle, out var r);
-                    using (var shot = new System.Drawing.Bitmap(r.Right - r.Left, r.Bottom - r.Top))
-                    {
-                        using (var g = System.Drawing.Graphics.FromImage(shot))
-                            g.CopyFromScreen(r.Left, r.Top, 0, 0, shot.Size);
-                        Directory.CreateDirectory(outDir);
-                        shot.Save(Path.Combine(outDir, page.Replace(':', '_') + ".png"));
-                    }
-                    window.Topmost = false;
-                    window.Left = -30000;
-                    window.SetResourceReference(System.Windows.Controls.Control.BackgroundProperty, "Bg");
-                    continue;
-                }
                 if (page == "Overlay")
                 {
                     var o = new PadOverlay(this) { WindowStartupLocation = WindowStartupLocation.Manual, Left = -30000, Top = 0 };
@@ -306,7 +292,7 @@ public partial class App : Application
                 var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
                 png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
                 Directory.CreateDirectory(outDir);
-                using var f = File.Create(Path.Combine(outDir, page.Replace(':', '_').Replace('@', '_') + ".png"));
+                using var f = File.Create(Path.Combine(outDir, request.Replace(':', '_').Replace('@', '_').Replace('#', '_') + ".png"));
                 png.Save(f);
             }
             Shutdown();

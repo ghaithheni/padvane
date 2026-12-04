@@ -87,31 +87,64 @@ internal sealed class Tray : IDisposable
         menu.IsOpen = true;
     }
 
-    // ---- the pointer icon, drawn in code (same shape as the app icon: windows/tools/make_icon.py) ----
-    static readonly (double X, double Y)[] Pointer =
-        [(0.30, 0.14), (0.30, 0.80), (0.45, 0.665), (0.555, 0.885), (0.655, 0.84), (0.55, 0.62), (0.74, 0.62)];
+    // ---- the icon shape: a controller with a mouse pointer on its corner (same numbers as windows/tools/make_icon.py) ----
+    static readonly (double X, double Y)[] Ptr = MakePointer();
 
-    static (double U, double V) Unscale(double u, double v, int size)
+    static (double X, double Y)[] MakePointer()
     {
-        double k = size >= 32 ? 1.25 : 1.38;   // the tray has no tile around it, so the pointer fills more of the square
-        return ((u - 0.5) / k + 0.52, (v - 0.5) / k + 0.51);
+        (double X, double Y)[] p = [(0.30, 0.14), (0.30, 0.80), (0.45, 0.665), (0.555, 0.885), (0.655, 0.84), (0.55, 0.62), (0.74, 0.62)];
+        return p.Select(q => (0.585 + (q.X - 0.30) * 0.62, 0.50 + (q.Y - 0.14) * 0.62)).ToArray();
     }
 
-    static bool InPad(double u, double v)
+    static bool InBody(double u, double v)
+    {
+        double qx = Math.Max(Math.Abs(u - 0.44) - (0.36 - 0.15), 0), qy = Math.Max(Math.Abs(v - 0.40) - (0.17 - 0.15), 0);
+        static bool Circ(double u, double v, double cx, double cy, double r) => (u - cx) * (u - cx) + (v - cy) * (v - cy) <= r * r;
+        return qx * qx + qy * qy <= 0.15 * 0.15 || Circ(u, v, 0.25, 0.55, 0.155) || Circ(u, v, 0.63, 0.55, 0.155);
+    }
+
+    static bool InPointer(double u, double v)
     {
         bool inside = false;   // even-odd rule
-        for (int i = 0, j = Pointer.Length - 1; i < Pointer.Length; j = i++)
-        {
-            var (xi, yi) = Pointer[i];
-            var (xj, yj) = Pointer[j];
-            if ((yi > v) != (yj > v) && u < (xj - xi) * (v - yi) / (yj - yi) + xi)
+        for (int i = 0, j = Ptr.Length - 1; i < Ptr.Length; j = i++)
+            if ((Ptr[i].Y > v) != (Ptr[j].Y > v) && u < (Ptr[j].X - Ptr[i].X) * (v - Ptr[i].Y) / (Ptr[j].Y - Ptr[i].Y) + Ptr[i].X)
                 inside = !inside;
-        }
         return inside;
     }
 
-    static bool InDetail(double u, double v) =>   // the D-pad cut into the pointer
-        (Math.Abs(u - 0.405) < 0.095 && Math.Abs(v - 0.50) < 0.042) || (Math.Abs(u - 0.405) < 0.042 && Math.Abs(v - 0.50) < 0.095);
+    static bool NearPointer(double u, double v, double gap)
+    {
+        for (int i = 0, j = Ptr.Length - 1; i < Ptr.Length; j = i++)
+        {
+            var (ax, ay) = Ptr[j];
+            double dx = Ptr[i].X - ax, dy = Ptr[i].Y - ay;
+            double t = Math.Clamp(((u - ax) * dx + (v - ay) * dy) / (dx * dx + dy * dy), 0, 1);
+            double ex = u - (ax + t * dx), ey = v - (ay + t * dy);
+            if (ex * ex + ey * ey <= gap * gap)
+                return true;
+        }
+        return false;
+    }
+
+    static bool InDetail(double u, double v)
+    {
+        if ((Math.Abs(u - 0.25) < 0.075 && Math.Abs(v - 0.40) < 0.03) || (Math.Abs(u - 0.25) < 0.03 && Math.Abs(v - 0.40) < 0.075))
+            return true;
+        return (u - 0.585) * (u - 0.585) + (v - 0.355) * (v - 0.355) <= 0.034 * 0.034
+               || (u - 0.655) * (u - 0.655) + (v - 0.41) * (v - 0.41) <= 0.034 * 0.034;
+    }
+
+    /// <summary>What a point of the icon is: 0 nothing, 1 the shape, 2 a cut-out detail.</summary>
+    static int Sample(double x, double y, int size)
+    {
+        const double k = 1.2;   // no tile in the tray, so the drawing fills the square
+        double u = (x - 0.5) / k + 0.5 - 0.035, v = (y - 0.5) / k + 0.5 + 0.075;
+        if (InPointer(u, v))
+            return 1;
+        if (NearPointer(u, v, size >= 32 ? 0.045 : 0.06) || !InBody(u, v))
+            return 0;
+        return size >= 24 && InDetail(u, v) ? 2 : 1;
+    }
 
     /// <summary>The size Windows shows tray icons at on this screen (16 at 100 %), so nothing is blurred by rescaling.</summary>
     static int TraySize => Math.Clamp(System.Windows.Forms.SystemInformation.SmallIconSize.Width, 16, 64);
@@ -127,9 +160,9 @@ internal sealed class Tray : IDisposable
             for (int sy = 0; sy < ss; sy++)
             for (int sx = 0; sx < ss; sx++)
             {
-                var (u, v) = Unscale((x + (sx + 0.5) / ss) / size, (y + (sy + 0.5) / ss) / size, size);
-                if (!InPad(u, v)) continue;
-                if (size >= 24 && InDetail(u, v)) det++; else body++;
+                int what = Sample((x + (sx + 0.5) / ss) / size, (y + (sy + 0.5) / ss) / size, size);
+                if (what == 1) body++;
+                else if (what == 2) det++;
             }
             int tot = body + det;
             if (tot == 0) continue;

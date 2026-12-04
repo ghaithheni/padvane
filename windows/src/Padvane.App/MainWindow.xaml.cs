@@ -64,6 +64,7 @@ public partial class MainWindow : Window
             tabs[name] = tab;
         }
         BuildPages();
+        PageSurface.SizeChanged += (_, _) => Reflow();
         ShowTab(current);
         OnStatus(app.Status);
         InitNotices();
@@ -300,14 +301,19 @@ public partial class MainWindow : Window
 
     FrameworkElement BuildHome()
     {
-        var p = new StackPanel { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 18, 18, 24) };
-        p.Children.Add(homeMap);
+        // the picture grows with the window (both ways), the hint stays under it
+        var p = new Grid { Margin = new Thickness(0, 8, 18, 22) };
+        var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        stack.Children.Add(homeMap);
         Info.Style = (Style)FindResource("Small");
-        Info.FontSize = 13;
+        Info.FontSize = 13.5;
         Info.TextAlignment = TextAlignment.Center;
-        p.Children.Add(Info);
+        Info.Margin = new Thickness(0, 14, 0, 0);
+        stack.Children.Add(Info);
+        p.Children.Add(stack);
+        p.SizeChanged += (_, _) => homeMap.MaxHeight = Math.Max(220, p.ActualHeight - 50);   // fit the height as well as the width
         RefreshTips();
-        return new ScrollViewer { Content = p, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
+        return p;
     }
 
     // ---------------- pages ----------------
@@ -317,6 +323,12 @@ public partial class MainWindow : Window
         if (tabs[name].IsChecked != true)
             tabs[name].IsChecked = true;
         Page.Content = pages[name];
+        if (SystemParameters.ClientAreaAnimation && IsLoaded)   // a short settle-in, off when Windows animations are off
+        {
+            var ease = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut };
+            Page.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(170)) { EasingFunction = ease });
+            PageShift.BeginAnimation(TranslateTransform.YProperty, new System.Windows.Media.Animation.DoubleAnimation(8, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+        }
         var tab = Tabs.First(t => t.Name == name);
         PageTitle.Text = tab.Title;
         PageSub.Text = name == "Home" ? HomeSub(app.Status) : tab.Sub;
@@ -342,6 +354,29 @@ public partial class MainWindow : Window
         foreach (var page in pages.Values)
             if (page is ScrollViewer { Content: Panel panel })
                 GroupTiles(panel);
+        Reflow();
+    }
+
+    const double ColumnMax = 1080;   // a comfortable reading width; wider windows centre the column
+
+    /// <summary>
+    /// Keeps title, notices and content in one column that is centred once the window is wider than it needs,
+    /// while each page's scrollbar stays at the window edge.
+    /// </summary>
+    void Reflow()
+    {
+        double avail = PageSurface.ActualWidth - 40 - 18;
+        double extra = avail > ColumnMax ? Math.Floor((avail - ColumnMax) / 2) : 0;
+        Column.Margin = new Thickness(40 + extra, Column.Margin.Top, 0, 0);
+        PageHead.Margin = new Thickness(0, 0, 18 + extra, 0);
+        NoticeBar.Margin = new Thickness(0, NoticeBar.Margin.Top, 18 + extra, 0);
+        foreach (var page in pages.Values)
+        {
+            if (page is ScrollViewer { Content: FrameworkElement inner })
+                inner.Margin = new Thickness(inner.Margin.Left, inner.Margin.Top, 18 + extra, inner.Margin.Bottom);
+            else
+                page.Margin = new Thickness(0, 0, extra, 0);
+        }
     }
 
     /// <summary>A settings row: one tile of a group.</summary>
@@ -370,7 +405,7 @@ public partial class MainWindow : Window
 
     static ScrollViewer Scroll(out StackPanel panel)
     {
-        panel = new StackPanel { Margin = new Thickness(0, 0, 18, 28), MaxWidth = 820, HorizontalAlignment = HorizontalAlignment.Stretch };
+        panel = new StackPanel { Margin = new Thickness(0, 0, 18, 28) };
         return new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
     }
 
@@ -458,7 +493,10 @@ public partial class MainWindow : Window
                 sw.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             }
         };
-        p.Children.Add(Tile(row));
+        var tile = Tile(row);
+        tile.MouseEnter += (_, _) => tile.SetResourceReference(Border.BackgroundProperty, "TileHover");
+        tile.MouseLeave += (_, _) => tile.SetResourceReference(Border.BackgroundProperty, "Tile");
+        p.Children.Add(tile);
         return sw;
     }
 

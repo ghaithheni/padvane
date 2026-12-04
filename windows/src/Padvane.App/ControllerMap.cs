@@ -31,7 +31,7 @@ internal sealed class ControllerMap : Viewbox
         this.view = view;
         Stretch = Stretch.Uniform;
         StretchDirection = StretchDirection.Both;
-        MaxWidth = W * 1.15;
+        MaxWidth = W * 1.6;   // grows with a big window, but not without limit
         Child = canvas;
     }
 
