@@ -623,6 +623,20 @@ public partial class MainWindow : Window
         controllerInfo = new StackPanel();
         p.Children.Add(controllerInfo);
 
+        Section(p, "Live overlay");
+        var overlaySwitch = SwitchRow(p, "Show controller overlay",
+            "A see-through picture of your controller floats on top of everything and lights up as you press buttons, squeeze triggers and move the sticks - handy for streams or for learning the buttons. Clicks pass straight through it.",
+            () => cfg.Overlay, app.SetOverlay);
+        app.OverlayChanged += () => overlaySwitch.IsChecked = cfg.Overlay;
+        Segmented(p, "Position", PadOverlay.Corners, () => cfg.OverlayCorner, v => { cfg.OverlayCorner = v; app.RefreshOverlay(); });
+        Segmented(p, "Size", PadOverlay.Sizes.Select(x => (x.Label, x.Value)).ToArray(), () => cfg.OverlaySize, v => { cfg.OverlaySize = v; app.RefreshOverlay(); });
+        SliderRow(p, "Opacity", 30, 100, 5, () => cfg.OverlayOpacity, v => cfg.OverlayOpacity = (int)v, v => $"{v:0}%",
+                  "How solid the overlay looks.");
+        SwitchRow(p, "Show what each press does", "A label under the picture names the button and its action, like \"A  ·  Left click\".",
+                  () => cfg.OverlayNames, v => cfg.OverlayNames = v);
+        SwitchRow(p, "Fade out when idle", "The overlay disappears after a few seconds without input and comes back the moment you touch the controller.",
+                  () => cfg.OverlayAutohide, v => cfg.OverlayAutohide = v);
+
         Section(p, "Vibration");
         rumbleNote = Note(p, "");
         SwitchRow(p, "Vibration", "Short buzzes confirm what you do.", () => cfg.Rumble, v => cfg.Rumble = v);

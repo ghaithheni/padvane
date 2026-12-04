@@ -74,6 +74,9 @@ internal sealed class Tray : IDisposable
         }
         Item("Open Padvane", app.ShowWindow, bold: true);
         Item(active ? "Pause mouse mode" : "Resume mouse mode", () => app.Engine.Send(new ToggleCommand())).IsEnabled = st.Connected;
+        var overlay = Item("Show controller overlay", () => app.SetOverlay(!app.Cfg.Overlay));
+        overlay.IsCheckable = true;
+        overlay.IsChecked = app.Cfg.Overlay;
         menu.Items.Add(new Separator());
         Item("Quit", app.Quit);
 

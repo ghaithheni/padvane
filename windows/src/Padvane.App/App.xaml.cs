@@ -30,6 +30,7 @@ public partial class App : Application
     ControllerKeyboard? keyboard;
     CursorRing? ring;
     Crosshair? crosshair;
+    PadOverlay? padOverlay;
 
     public Settings Cfg { get; private set; } = null!;
     public Engine Engine { get; private set; } = null!;
@@ -111,7 +112,10 @@ public partial class App : Application
         crosshair = new Crosshair();
         tray = new Tray(this);
         window = new MainWindow(this);
+        padOverlay = new PadOverlay(this);
         Engine.Start();
+        if (Cfg.Overlay)
+            Dispatcher.BeginInvoke(padOverlay.TurnOn, DispatcherPriority.ApplicationIdle);
         Log.Info($"start {Version}, Windows {Environment.OSVersion.Version}, admin rights: {(Environment.IsPrivilegedProcess ? "yes" : "no")}");
 
 #if DEBUG
@@ -197,6 +201,22 @@ public partial class App : Application
 
     public void ShowWindow() => window?.ShowFront();
 
+    /// <summary>The see-through controller picture, from the window or the tray menu.</summary>
+    public void SetOverlay(bool on)
+    {
+        Cfg.Overlay = on;
+        SaveSoon();
+        if (on)
+            padOverlay?.TurnOn();
+        else
+            padOverlay?.TurnOff();
+        OverlayChanged?.Invoke();
+    }
+
+    public event Action? OverlayChanged;
+
+    public void RefreshOverlay() => padOverlay?.Refresh();
+
 #if DEBUG
     bool rendering;
 
@@ -221,10 +241,19 @@ public partial class App : Application
             foreach (var page in pages)
             {
                 var parts = page.Split(':');
-                window.OpenTab(parts[0], parts.Length > 1 ? parts[1] : null);
-                window.UpdateLayout();
+                Window root = window;
+                if (page == "Overlay")
+                {
+                    var o = new PadOverlay(this) { WindowStartupLocation = WindowStartupLocation.Manual, Left = -30000, Top = 0 };
+                    o.Show();
+                    o.Rebuild(Status, force: true);
+                    o.Opacity = 1;
+                    root = o;
+                }
+                else
+                    window.OpenTab(parts[0], parts.Length > 1 ? parts[1] : null);
+                root.UpdateLayout();
                 Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
-                var root = window;
                 var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
                 bmp.Render(root);
                 var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
@@ -293,6 +322,7 @@ public partial class App : Application
                 Status = s.Status;
                 tray?.Update(Status, Cfg);
                 StatusChanged?.Invoke(Status);
+                padOverlay?.Rebuild(Status);
                 break;
             case ToastEvent t:
                 Notify(t.Text, t.Tone, t.Important);

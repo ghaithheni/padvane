@@ -15,6 +15,10 @@ internal static partial class NativeMethods
     [LibraryImport("user32.dll")]
     public static partial int SetWindowPos(nint hwnd, nint after, int x, int y, int cx, int cy, uint flags);
     [LibraryImport("user32.dll")] public static partial int GetWindowRect(nint hwnd, out Rect rect);
+    [LibraryImport("user32.dll")] private static partial uint GetDpiForWindow(nint hwnd);
+
+    /// <summary>The window's screen scale (1.0 at 100 %).</summary>
+    public static double DpiScale(nint hwnd) => GetDpiForWindow(hwnd) is var d and > 0 ? d / 96.0 : 1.0;
     [LibraryImport("dwmapi.dll")] private static partial int DwmSetWindowAttribute(nint hwnd, int attr, ref int value, int size);
 
     [StructLayout(LayoutKind.Sequential)]
