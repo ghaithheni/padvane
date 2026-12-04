@@ -97,9 +97,14 @@ class ProfileFiles(unittest.TestCase):
         self.assertEqual(kind, "backup")
         self.assertEqual(body["speed"], 33)
 
+    def test_reads_files_from_before_the_rename(self):
+        payload = config.file_payload("default", config.merge_config({}))
+        payload["app"] = "Controller Mouse"
+        self.assertEqual(config.parse_file(payload)[0], "default")
+
     def test_rejects_foreign_files(self):
-        for bad in (None, [], {"app": "Other"}, {"app": "Controller Mouse", "data": 1},
-                    {"app": "Controller Mouse", "type": "weird", "data": {}}):
+        for bad in (None, [], {"app": "Other"}, {"app": "Padvane", "data": 1},
+                    {"app": "Padvane", "type": "weird", "data": {}}):
             with self.assertRaises(ValueError):
                 config.parse_file(bad)
 

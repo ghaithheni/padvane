@@ -1,0 +1,10 @@
+﻿<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Padvane.App/Padvane.App.csproj" />
+    <Project Path="src/Padvane.Core/Padvane.Core.csproj" />
+    <Project Path="src/Padvane.Preview/Padvane.Preview.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Padvane.Tests/Padvane.Tests.csproj" />
+  </Folder>
+</Solution>

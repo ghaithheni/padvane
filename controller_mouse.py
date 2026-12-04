@@ -1,5 +1,5 @@
 """
-Controller Mouse - use a game controller as a mouse and keyboard on Windows.
+Padvane - use a game controller as a mouse and keyboard on Windows.
 
 Works with Xbox-compatible (XInput) controllers and generic USB/Bluetooth gamepads
 (DirectInput). Pure Python standard library, no packages to install.

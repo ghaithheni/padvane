@@ -1,6 +1,6 @@
-# Controller Mouse for Windows (C#)
+# Padvane for Windows (C#)
 
-The native Windows version of Controller Mouse, in progress. It will replace the Python version once it can do everything that one does. Until then, keep using the Python version day to day.
+The native Windows version of Padvane, in progress. It will replace the Python version once it can do everything that one does. Until then, keep using the Python version day to day.
 
 ## Status
 
@@ -13,7 +13,7 @@ The native Windows version of Controller Mouse, in progress. It will replace the
 | Quick menu and profiles editors, controller overlay, admin mode, Steam warning, updater, first-run tour | Next |
 | Installer (Program Files, admin mode, updates) | Last |
 
-Settings are kept in `%LOCALAPPDATA%\ControllerMouse\settings.json`. The first time it runs from inside the project folder, it imports the Python version's `config.json`.
+Settings are kept in `%LOCALAPPDATA%\Padvane\settings.json`. The first time it runs from inside the project folder, it imports the Python version's `config.json`.
 
 ## Requirements
 
@@ -26,7 +26,7 @@ Quit the Python version from its tray icon first (only one copy can run at a tim
 
 ```
 cd windows
-dotnet run --project src/ControllerMouse.App -c Release
+dotnet run --project src/Padvane.App -c Release
 ```
 
 ## Engine preview (console)
@@ -35,7 +35,7 @@ Quit the Python version from its tray icon first. The preview refuses to start w
 
 ```
 cd windows
-dotnet run --project src/ControllerMouse.Preview -c Release
+dotnet run --project src/Padvane.Preview -c Release
 ```
 
 It uses your settings. The controller keyboard and quick menu aren't in the preview yet. Press Enter in the console to stop.
@@ -50,11 +50,11 @@ dotnet test
 ## Layout
 
 ```
-src/ControllerMouse.Core/       engine, settings, actions, filters (testable, no UI)
+src/Padvane.Core/       engine, settings, actions, filters (testable, no UI)
   Windows/                      SDL3 controllers (XInput / WinMM fallback), SendInput, foreground window checks
   Native/                       Windows API declarations
-src/ControllerMouse.App/        the WPF app: window, tray, notifications
-src/ControllerMouse.Preview/    console preview of the engine
-tests/ControllerMouse.Tests/    unit tests (fake controller and desktop)
+src/Padvane.App/        the WPF app: window, tray, notifications
+src/Padvane.Preview/    console preview of the engine
+tests/Padvane.Tests/    unit tests (fake controller and desktop)
 lib/SDL3/                       the official SDL3 library and its licence (see lib/SDL3/README.md)
 ```

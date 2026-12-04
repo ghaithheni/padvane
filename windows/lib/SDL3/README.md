@@ -6,5 +6,5 @@
 - SHA-256: `6cffcf8abea2d0368ac7685e1e9bdf02a4f8d02bc33f623801f5898de70c9aa1`
 - Licence: zlib, see `LICENSE.txt` (it must ship next to the app)
 
-Controller Mouse uses it only for game controllers. When it is missing or fails to load, the app falls back to
+Padvane uses it only for game controllers. When it is missing or fails to load, the app falls back to
 Windows' own XInput and WinMM controller support.

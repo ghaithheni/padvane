@@ -1,7 +1,7 @@
 """Settings: defaults, loading/saving and cleaning up imported data."""
 import json
 
-from . import APP_NAME, CONFIG_PATH, VERSION
+from . import APP_NAME, CONFIG_PATH, OLD_NAMES, VERSION
 from .actions import ACTION_LABEL, DEFAULT_MAPPINGS, DEFAULT_RADIAL
 
 
@@ -136,8 +136,8 @@ def parse_file(data):
       profile -> a ready-to-add app profile (new id)
       default -> {"profiles": ..., "radial_items": ... or None}
       backup  -> a complete, repaired config"""
-    if not isinstance(data, dict) or data.get("app") != APP_NAME or not isinstance(data.get("data"), dict):
-        raise ValueError("not a Controller Mouse file")
+    if not isinstance(data, dict) or data.get("app") not in (APP_NAME, *OLD_NAMES) or not isinstance(data.get("data"), dict):
+        raise ValueError(f"not a {APP_NAME} file")
     kind, body = data.get("type"), data["data"]
     if kind == "profile":
         cleaned = clean_app_profiles([{**body, "id": None}])

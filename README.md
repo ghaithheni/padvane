@@ -1,10 +1,10 @@
-# Controller Mouse (beta)
+# Padvane (beta)
 
 Use a game controller as a mouse and keyboard on Windows: move the cursor, click, scroll, type and switch apps from the couch.
 
 > **Beta (0.10.0).** Everything works day to day, but expect rough edges. An installer is planned before 1.0.
 
-> **Coming next:** a native Windows version written in C#, in the [`windows`](windows) folder. It will replace this Python version once it can do everything this one does.
+> **Coming next:** a native Windows version written in C#, in the [`windows`](windows) folder. It will replace this Python version once it can do everything this one does. It already supports thousands of controller models (Xbox, PlayStation, Switch, 8BitDo and more) and can learn unknown ones.
 
 ## Features
 
@@ -32,7 +32,7 @@ Use a game controller as a mouse and keyboard on Windows: move the cursor, click
 ## Getting started
 
 1. Plug in your controller, or pair it over Bluetooth.
-2. Double-click **`Start Controller Mouse.bat`**, or run:
+2. Double-click **`Start Padvane.bat`**, or run:
 
    ```
    pythonw controller_mouse.py
@@ -72,7 +72,7 @@ The log file and update backups are in `%LOCALAPPDATA%\ControllerMouse` (**Optio
 
 ## Steam
 
-If Steam is running with Steam Input on for your controller, both Steam and Controller Mouse react to it. In Steam, open **Settings → Controller** and turn off Steam Input for your controller type (or close Steam while using Controller Mouse).
+If Steam is running with Steam Input on for your controller, both Steam and Padvane react to it. In Steam, open **Settings → Controller** and turn off Steam Input for your controller type (or close Steam while using Padvane).
 
 ## Project layout
 

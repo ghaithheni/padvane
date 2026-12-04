@@ -891,7 +891,7 @@ class App:
         lab.bind("<Leave>", lambda e: lab.config(font=self.f_small))
         return lab
 
-    FILE_TYPES = [("Controller Mouse file", "*.cmprofile"), ("All files", "*.*")]
+    FILE_TYPES = [(f"{APP_NAME} file", "*.cmprofile"), ("All files", "*.*")]
 
     def _write_file(self, title, initial, payload):
         from tkinter import filedialog
@@ -915,7 +915,7 @@ class App:
             self.toast.show(f"Exported \"{name}\"", theme.TONES["info"])
 
     def backup_settings(self):
-        if self._write_file("Back up all settings", "Controller Mouse backup", file_payload("backup", self.cfg)):
+        if self._write_file("Back up all settings", f"{APP_NAME} backup", file_payload("backup", self.cfg)):
             self.toast.show("Settings backed up", theme.TONES["info"])
 
     def import_file(self):
@@ -1414,7 +1414,7 @@ class App:
             log.info("admin rights turned off")
             if system.is_elevated():
                 self.toast.show("Restarting without admin rights…", theme.TONES["info"])
-                bat = BASE_DIR / "Start Controller Mouse.bat"
+                bat = BASE_DIR / "Start Padvane.bat"
                 # started through Explorer so the new copy doesn't inherit our admin rights
                 self.after_exit = lambda: subprocess.Popen(["explorer.exe", str(bat)])
                 self.root.after(800, self.quit)
@@ -1621,7 +1621,7 @@ class App:
         elif kind == "admin_hint":
             if not self.cfg.get("admin_mode") and "admin" not in self.notices_closed:
                 self.show_notice("admin", ev[1])
-                self.toast.show("That window runs as administrator - see the note in Controller Mouse",
+                self.toast.show(f"That window runs as administrator - see the note in {APP_NAME}",
                                 theme.TONES["paused"])
         elif kind == "update":
             self.show_notice("update", ev[1])

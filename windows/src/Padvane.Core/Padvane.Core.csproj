@@ -1,0 +1,17 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Padvane.Core</RootNamespace>
+  </PropertyGroup>
+
+  <!-- SDL3 for game controllers: copied next to every app that uses the engine -->
+  <ItemGroup>
+    <None Include="..\..\lib\SDL3\SDL3.dll" Link="SDL3.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="..\..\lib\SDL3\LICENSE.txt" Link="SDL3-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Padvane.Tests" />
+  </ItemGroup>
+
+</Project>

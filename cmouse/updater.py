@@ -15,7 +15,7 @@ API = f"https://api.github.com/repos/{REPO}/releases?per_page=20"
 UA = f"{APP_ID}-updater/{VERSION}"
 MAX_ZIP = 20 * 1024 * 1024
 # files an update may write (relative to the app folder); everything else in the archive is ignored
-ALLOWED = re.compile(r"^(controller_mouse\.py|Start Controller Mouse\.bat|README\.md|cmouse/[\w/]+\.py)$")
+ALLOWED = re.compile(r"^(controller_mouse\.py|Start (Controller Mouse|Padvane)\.bat|README\.md|cmouse/[\w/]+\.py)$")
 
 
 class UpdateError(Exception):
