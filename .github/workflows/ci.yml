@@ -5,7 +5,7 @@ on:
   pull_request:
 
 jobs:
-  test:
+  python:
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -22,3 +22,18 @@ jobs:
         run: python -c "import cmouse.main, cmouse.ui.app, cmouse.updater, cmouse.diagnostics"
       - name: Tests
         run: python -m unittest discover -s tests -v
+
+  windows-app:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Build
+        run: dotnet build -c Release
+      - name: Tests
+        run: dotnet test -c Release --no-build

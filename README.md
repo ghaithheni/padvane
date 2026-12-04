@@ -4,6 +4,8 @@ Use a game controller as a mouse and keyboard on Windows: move the cursor, click
 
 > **Beta (0.10.0).** Everything works day to day, but expect rough edges. An installer is planned before 1.0.
 
+> **Coming next:** a native Windows version written in C#, in the [`windows`](windows) folder. It will replace this Python version once it can do everything this one does.
+
 ## Features
 
 - **Mouse control:** smooth cursor movement with precision and boost modes, momentum scrolling, and a slowdown over links and buttons that makes them easier to hit

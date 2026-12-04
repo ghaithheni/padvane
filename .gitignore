@@ -7,3 +7,10 @@ __pycache__/
 
 # exported profiles / backups
 *.cmprofile
+
+# C# build output
+bin/
+obj/
+*.user
+.vs/
+TestResults/

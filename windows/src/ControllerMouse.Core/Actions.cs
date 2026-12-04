@@ -1,0 +1,161 @@
+namespace ControllerMouse.Core;
+
+/// <summary>Everything a button can do, the default layouts and how buttons are named.</summary>
+public static class Actions
+{
+    public static readonly (string Id, string Label)[] All =
+    [
+        ("none", "-  Nothing"),
+        ("left_click", "Left click / drag"),
+        ("right_click", "Right click"),
+        ("middle_click", "Middle click"),
+        ("double_click", "Double click"),
+        ("precision", "Precision - slow cursor (hold)"),
+        ("boost", "Boost - fast cursor (hold)"),
+        ("toggle", "Pause / resume mouse mode"),
+        ("keyboard", "Controller keyboard (toggle)"),
+        ("osk", "Windows on-screen keyboard"),
+        ("radial_menu", "Quick menu (hold, point stick)"),
+        ("find_cursor", "Find cursor (highlight it)"),
+        ("enter", "Enter"),
+        ("escape", "Escape"),
+        ("backspace", "Backspace"),
+        ("space", "Space"),
+        ("tab", "Tab"),
+        ("up", "Arrow up"),
+        ("down", "Arrow down"),
+        ("left", "Arrow left"),
+        ("right", "Arrow right"),
+        ("alt_tab", "Switch window (Alt+Tab)"),
+        ("task_view", "Task view (Win+Tab)"),
+        ("start_menu", "Start menu"),
+        ("show_desktop", "Show desktop (Win+D)"),
+        ("close_window", "Close window (Alt+F4)"),
+        ("browser_back", "Back (browser)"),
+        ("browser_forward", "Forward (browser)"),
+        ("new_tab", "New tab (Ctrl+T)"),
+        ("close_tab", "Close tab (Ctrl+W)"),
+        ("reopen_tab", "Reopen closed tab (Ctrl+Shift+T)"),
+        ("next_tab", "Next tab (Ctrl+Tab)"),
+        ("prev_tab", "Previous tab (Ctrl+Shift+Tab)"),
+        ("refresh", "Refresh (F5)"),
+        ("fullscreen", "Fullscreen (F11)"),
+        ("f_key", "F key (fullscreen in video players)"),
+        ("zoom_in", "Zoom in (Ctrl +)"),
+        ("zoom_out", "Zoom out (Ctrl -)"),
+        ("copy", "Copy (Ctrl+C)"),
+        ("paste", "Paste (Ctrl+V)"),
+        ("undo", "Undo (Ctrl+Z)"),
+        ("screenshot", "Screenshot (Win+Shift+S)"),
+        ("play_pause", "Media play / pause"),
+        ("next_track", "Media next track"),
+        ("prev_track", "Media previous track"),
+        ("vol_up", "Volume up"),
+        ("vol_down", "Volume down"),
+        ("mute", "Mute"),
+    ];
+
+    public static readonly IReadOnlyDictionary<string, string> Label = All.ToDictionary(a => a.Id, a => a.Label);
+    public static readonly IReadOnlySet<string> Hold = new HashSet<string> { "precision", "boost", "radial_menu" };
+
+    public static bool IsKnown(string? id) => id is not null && Label.ContainsKey(id);
+
+    public static readonly string[] DefaultRadial =
+        ["keyboard", "start_menu", "task_view", "show_desktop", "screenshot", "close_window", "play_pause", "mute"];
+
+    public static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> DefaultMappings =
+        new Dictionary<string, IReadOnlyDictionary<string, string>>
+        {
+            ["xinput"] = new Dictionary<string, string>
+            {
+                ["A"] = "left_click", ["B"] = "right_click", ["X"] = "keyboard", ["Y"] = "enter",
+                ["LB"] = "precision", ["RB"] = "boost", ["LT"] = "browser_back", ["RT"] = "browser_forward",
+                ["Back"] = "alt_tab", ["Start"] = "toggle", ["LS"] = "middle_click", ["RS"] = "radial_menu",
+                ["Up"] = "up", ["Down"] = "down", ["Left"] = "left", ["Right"] = "right",
+            },
+            ["generic"] = new Dictionary<string, string>
+            {
+                ["2"] = "left_click", ["1"] = "right_click", ["4"] = "keyboard", ["3"] = "enter",
+                ["5"] = "precision", ["6"] = "boost", ["7"] = "browser_back", ["8"] = "browser_forward",
+                ["9"] = "alt_tab", ["10"] = "toggle", ["11"] = "middle_click", ["12"] = "find_cursor",
+                ["13"] = "radial_menu", ["14"] = "screenshot",
+                ["Up"] = "up", ["Down"] = "down", ["Left"] = "left", ["Right"] = "right",
+            },
+        };
+
+    /// <summary>What each physical button does while the controller keyboard is open.</summary>
+    public static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> KeyboardRoles =
+        new Dictionary<string, IReadOnlyDictionary<string, string>>
+        {
+            ["generic"] = new Dictionary<string, string>
+            {
+                ["2"] = "press", ["1"] = "backspace", ["3"] = "space", ["5"] = "shift", ["6"] = "symbols",
+                ["7"] = "caret_left", ["8"] = "caret_right", ["10"] = "enter", ["4"] = "close", ["9"] = "close",
+                ["11"] = "click", ["12"] = "click",
+            },
+            ["xinput"] = new Dictionary<string, string>
+            {
+                ["A"] = "press", ["B"] = "backspace", ["Y"] = "space", ["LB"] = "shift", ["RB"] = "symbols",
+                ["LT"] = "caret_left", ["RT"] = "caret_right", ["Start"] = "enter", ["X"] = "close", ["Back"] = "close",
+                ["LS"] = "click", ["RS"] = "click",
+            },
+        };
+
+    public static readonly IReadOnlySet<string> KeyboardRepeat =
+        new HashSet<string> { "press", "backspace", "space", "caret_left", "caret_right" };
+
+    // ---- keys ----
+    const ushort Back = 0x08, Tab = 0x09, Return = 0x0D, Shift = 0x10, Ctrl = 0x11, Alt = 0x12, Esc = 0x1B,
+                 Space = 0x20, Left = 0x25, Up = 0x26, Right = 0x27, Down = 0x28, Win = 0x5B, F4 = 0x73,
+                 Plus = 0xBB, Minus = 0xBD;
+
+    /// <summary>action -> (keys pressed together, repeat while held)</summary>
+    public static readonly IReadOnlyDictionary<string, (ushort[] Keys, bool Repeat)> Keys =
+        new Dictionary<string, (ushort[], bool)>
+        {
+            ["enter"] = ([Return], false),
+            ["escape"] = ([Esc], false),
+            ["backspace"] = ([Back], true),
+            ["space"] = ([Space], false),
+            ["tab"] = ([Tab], true),
+            ["up"] = ([Up], true),
+            ["down"] = ([Down], true),
+            ["left"] = ([Left], true),
+            ["right"] = ([Right], true),
+            ["alt_tab"] = ([Alt, Tab], false),
+            ["task_view"] = ([Win, Tab], false),
+            ["start_menu"] = ([Win], false),
+            ["show_desktop"] = ([Win, 0x44], false),
+            ["close_window"] = ([Alt, F4], false),
+            ["browser_back"] = ([0xA6], false),
+            ["browser_forward"] = ([0xA7], false),
+            ["zoom_in"] = ([Ctrl, Plus], true),
+            ["zoom_out"] = ([Ctrl, Minus], true),
+            ["copy"] = ([Ctrl, 0x43], false),
+            ["paste"] = ([Ctrl, 0x56], false),
+            ["undo"] = ([Ctrl, 0x5A], true),
+            ["screenshot"] = ([Win, Shift, 0x53], false),
+            ["new_tab"] = ([Ctrl, 0x54], false),
+            ["close_tab"] = ([Ctrl, 0x57], false),
+            ["reopen_tab"] = ([Ctrl, Shift, 0x54], false),
+            ["next_tab"] = ([Ctrl, Tab], true),
+            ["prev_tab"] = ([Ctrl, Shift, Tab], true),
+            ["refresh"] = ([0x74], false),
+            ["fullscreen"] = ([0x7A], false),
+            ["f_key"] = ([0x46], false),
+            ["play_pause"] = ([0xB3], false),
+            ["next_track"] = ([0xB0], false),
+            ["prev_track"] = ([0xB1], false),
+            ["vol_up"] = ([0xAF], true),
+            ["vol_down"] = ([0xAE], true),
+            ["mute"] = ([0xAD], false),
+        };
+
+    public static MouseButton? MouseButtonFor(string act) => act switch
+    {
+        "left_click" => MouseButton.Left,
+        "right_click" => MouseButton.Right,
+        "middle_click" => MouseButton.Middle,
+        _ => null,
+    };
+}
