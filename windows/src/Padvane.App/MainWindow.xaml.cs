@@ -54,6 +54,7 @@ public partial class MainWindow : Window
         BuildPages();
         ShowTab(current);
         OnStatus(app.Status);
+        InitNotices();
 
         app.StatusChanged += OnStatus;
         app.Captured += OnCaptured;
@@ -839,11 +840,15 @@ public partial class MainWindow : Window
         SwitchRow(p, "Auto-pause in fullscreen games",
                   "Mouse mode turns off while a fullscreen app is focused and comes back when you leave it. Press your pause button to override it for that window.",
                   () => cfg.AutoPauseFullscreen, v => cfg.AutoPauseFullscreen = v);
+        SwitchRow(p, "Warn when Steam is running",
+                  "Steam can control the mouse with your controller too, which makes the cursor jump and clicks happen twice. A note explains how to turn that off.",
+                  () => cfg.SteamWarning, v => { cfg.SteamWarning = v; if (!v) HideNotice(only: "steam"); });
         Section(p, "Startup");
-        SwitchRow(p, "Start with Windows", "Launch automatically (in the tray) when you sign in.",
-                  () => Startup.Enabled, v => { Startup.Set(v); cfg.StartWithWindows = v; });
+        startupSwitch = SwitchRow(p, "Start with Windows", "Launch automatically (in the tray) when you sign in.",
+                  () => cfg.AdminMode ? cfg.StartWithWindows : Startup.Enabled, SetStartWithWindows);
         SwitchRow(p, "Start hidden in the tray", "Don't open this window when the app starts.",
                   () => cfg.StartMinimized, v => cfg.StartMinimized = v);
+        AdminSection(p);
         Section(p, "Help");
         Note(p, "Something not working? The log has the details of what happened - attach it when you report a problem.");
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };

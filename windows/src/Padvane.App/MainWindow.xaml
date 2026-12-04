@@ -8,6 +8,7 @@
     <Grid x:Name="Root" Margin="18">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -42,8 +43,21 @@
             </StackPanel>
         </Grid>
 
+        <!-- notice: Steam, admin windows, updates -->
+        <Border x:Name="NoticeBar" Grid.Row="1" CornerRadius="8" Padding="12,9" Margin="0,14,0,0" Visibility="Collapsed">
+            <DockPanel>
+                <TextBlock x:Name="NoticeIcon" DockPanel.Dock="Left" FontFamily="{StaticResource IconFont}" FontSize="15"
+                           VerticalAlignment="Top" Margin="0,2,10,0" />
+                <Button x:Name="NoticeClose" DockPanel.Dock="Right" Style="{StaticResource LinkBtn}" Content="&#xE711;"
+                        FontFamily="{StaticResource IconFont}" FontSize="10" Foreground="{DynamicResource Muted}"
+                        VerticalAlignment="Top" Margin="12,5,0,0" ToolTip="Close" />
+                <StackPanel x:Name="NoticeActions" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" />
+                <TextBlock x:Name="NoticeText" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0" />
+            </DockPanel>
+        </Border>
+
         <!-- body -->
-        <Grid Grid.Row="1" Margin="0,18,0,0">
+        <Grid Grid.Row="2" Margin="0,18,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="332" />
                 <ColumnDefinition Width="16" />

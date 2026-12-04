@@ -91,7 +91,14 @@ public partial class MainWindow
             (selProfile, editProfile) = (cfg.AppProfiles[i].Id, cfg.AppProfiles[i].Id);
         FillEditBox();
         RebuildRows();
-        ShowTab(name);
+        var at = name.Split('@');
+        ShowTab(at[0]);
+        if (at.Length > 1 && Page.Content is ScrollViewer sv)
+        {
+            sv.UpdateLayout();
+            sv.ScrollToVerticalOffset(double.Parse(at[1], System.Globalization.CultureInfo.InvariantCulture));
+            sv.UpdateLayout();
+        }
     }
 #endif
 

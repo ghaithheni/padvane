@@ -63,15 +63,38 @@ public partial class App : Application
             return;
         }
 #endif
+        Cfg = SettingsStore.Load(Paths.ConfigFile, Paths.LegacyConfigs());
+        bool startHidden = e.Args.Contains("--minimized") || Cfg.StartMinimized;
+        if (e.Args.Contains("--from-task"))
+        {
+            // started by the admin-rights task: a launcher asked for it, or it's the sign-in trigger
+            if (AdminRights.TakeShowRequest())
+                startHidden = false;
+            else if (!Cfg.StartWithWindows)
+            {
+                Shutdown();
+                return;
+            }
+            else
+                startHidden = true;
+        }
+        else if (Cfg.AdminMode && !AdminRights.Elevated && !AlreadyRunning() && AdminRights.TaskExists()
+                 && AdminRights.StartTask(show: !startHidden))
+        {
+            Log.Info("started the copy with admin rights");   // hand over: no Windows prompt thanks to the task
+            Shutdown();
+            return;
+        }
+
         if (!TakeInstanceLock())
         {
             Shutdown();
             return;
         }
 
-        Cfg = SettingsStore.Load(Paths.ConfigFile, Paths.LegacyConfigs());
         Theme.Apply(Cfg);
-        if (Cfg.StartWithWindows && !global::Padvane.App.Startup.Enabled)   // the app was moved or renamed: point the entry at this exe
+        bool taskStartsUs = Cfg.AdminMode && AdminRights.TaskExists();
+        if (Cfg.StartWithWindows && !taskStartsUs && !global::Padvane.App.Startup.Enabled)   // the app was moved or renamed: point the entry at this exe
         {
             try { global::Padvane.App.Startup.Set(true); }
             catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException) { }
@@ -104,8 +127,7 @@ public partial class App : Application
                     keyboard.PreviewLanguage((nint)Convert.ToInt64(e.Args[at + 1], 16));
             }, DispatcherPriority.ApplicationIdle);
 #endif
-        bool hidden = e.Args.Contains("--minimized") || Cfg.StartMinimized;
-        if (hidden)
+        if (startHidden)
             Dispatcher.BeginInvoke(() => Notify("Padvane is running in the tray", Tone.Info), DispatcherPriority.ApplicationIdle);
         else
             ShowWindow();
@@ -128,13 +150,36 @@ public partial class App : Application
             AskRunningCopyToShow();
             return false;
         }
-        showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
+        // a copy without admin rights must be able to wake a copy that has them
+        var security = new System.Security.AccessControl.EventWaitHandleSecurity();
+        security.AddAccessRule(new System.Security.AccessControl.EventWaitHandleAccessRule(
+            System.Security.Principal.WindowsIdentity.GetCurrent().User!,
+            System.Security.AccessControl.EventWaitHandleRights.Synchronize | System.Security.AccessControl.EventWaitHandleRights.Modify,
+            System.Security.AccessControl.AccessControlType.Allow));
+        showSignal = System.Threading.EventWaitHandleAcl.Create(false, EventResetMode.AutoReset, ShowEventName, out _, security);
         new Thread(() =>
         {
             while (showSignal.WaitOne() && !exiting)
                 Dispatcher.BeginInvoke(ShowWindow);
         }) { IsBackground = true, Name = "Show requests" }.Start();
         return true;
+    }
+
+    static bool AlreadyRunning()
+    {
+        try
+        {
+            if (Mutex.TryOpenExisting(MutexName, out var m))
+            {
+                m.Dispose();
+                return true;
+            }
+            return false;
+        }
+        catch (UnauthorizedAccessException)   // it exists, held by a copy with admin rights
+        {
+            return true;
+        }
     }
 
     static void AskRunningCopyToShow()
@@ -184,7 +229,7 @@ public partial class App : Application
                 bmp.Render(root);
                 var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
                 png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
-                using var f = File.Create(Path.Combine(outDir, page.Replace(':', '_') + ".png"));
+                using var f = File.Create(Path.Combine(outDir, page.Replace(':', '_').Replace('@', '_') + ".png"));
                 png.Save(f);
             }
             Shutdown();
@@ -198,6 +243,13 @@ public partial class App : Application
     }
 #endif
 
+    /// <summary>Quits, then runs <paramref name="next"/> once this copy has let go of the single-instance lock.</summary>
+    public void Restart(Action next)
+    {
+        Quit();
+        next();
+    }
+
     public void Quit()
     {
         if (exiting)
@@ -210,6 +262,8 @@ public partial class App : Application
         tray?.Dispose();
         showSignal?.Set();
         mutex?.ReleaseMutex();
+        mutex?.Dispose();   // fully gone, so a restarted copy can take it
+        mutex = null;
         Shutdown();
     }
 
@@ -246,6 +300,7 @@ public partial class App : Application
             case AdminHintEvent a:
                 Notify($"{(a.Exe.Length > 0 ? a.Exe : "That window")} runs as administrator - Windows blocks controller input there",
                        Tone.Paused, important: true);
+                window?.AdminHint(a.Exe);
                 break;
             case CapturedEvent c:
                 Captured?.Invoke(c.Button);
