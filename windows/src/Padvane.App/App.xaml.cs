@@ -92,6 +92,9 @@ public partial class App : Application
                 keyboard.Move(0, 0);
                 quickMenu.Open(500, 420, Cfg.RadialItems);
                 quickMenu.Select(2);
+                int at = Array.IndexOf(e.Args, "--keyboard-lang");
+                if (at >= 0 && at + 1 < e.Args.Length)
+                    keyboard.PreviewLanguage((nint)Convert.ToInt64(e.Args[at + 1], 16));
             }, DispatcherPriority.ApplicationIdle);
 #endif
         bool hidden = e.Args.Contains("--minimized") || Cfg.StartMinimized;

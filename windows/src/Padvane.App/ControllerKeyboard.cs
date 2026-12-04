@@ -15,7 +15,7 @@ namespace Padvane.App;
 /// </summary>
 internal sealed class ControllerKeyboard : OverlayWindow
 {
-    readonly record struct Key(string Label, string Kind, double Units = 1);
+    readonly record struct Key(string Label, string Kind, double Units = 1, string? Shifted = null);
     sealed record Cell(Rect Box, Key Key);
     sealed class Picker
     {
@@ -36,27 +36,32 @@ internal sealed class ControllerKeyboard : OverlayWindow
         ["Paste"] = [0x11, 0x56], ["Select all"] = [0x11, 0x41], ["Tab"] = [0x09],
     };
     const string BackKey = "", LeftKey = "", RightKey = "", EnterKey = "";
-    static readonly Dictionary<string, Key[][]> Layouts = new()
+    static Key[] BottomRow(string modeKey, string langCode) =>
+        [new(modeKey, "symbols", 1.5), new(langCode, "lang", 1.5), new("space", "space", 5), new(LeftKey, "left"), new(RightKey, "right"), new(EnterKey, "enter", 2)];
+
+    static readonly Key[][] SymbolRows =
+    [
+        Chars("!@#$%^&*()"),
+        Chars("-_=+[]{};:"),
+        [new("Shift", "shift", 1.5), .. Chars("\"~`\\|/<>€£")],
+    ];
+
+    /// <summary>The letters come from the Windows keyboard language in use, so they match the real keyboard.</summary>
+    Key[][] BuildRows()
     {
-        ["abc"] =
+        Key[] Real(LayoutKey[] row) => [.. row.Select(k => new Key(k.Plain, "char", 1, k.Shifted.Length > 0 ? k.Shifted : null))];
+        Key[][] middle = layout == "sym" || lang.Rows.Any(r => r.Length == 0)
+            ? SymbolRows
+            : [Real(lang.Rows[0]), Real(lang.Rows[1]), [new("Shift", "shift", 1.5), .. Real(lang.Rows[2])]];
+        return
         [
             Shortcuts,
             [.. Chars("1234567890"), new(BackKey, "back", 1.5)],
-            Chars("qwertyuiop"),
-            Chars("asdfghjkl'"),
-            [new("Shift", "shift", 1.5), .. Chars("zxcvbnm,.?")],
-            [new("&123", "symbols", 1.5), new("@", "char"), new("space", "space", 5), new(LeftKey, "left"), new(RightKey, "right"), new(EnterKey, "enter", 2)],
-        ],
-        ["sym"] =
-        [
-            Shortcuts,
-            [.. Chars("1234567890"), new(BackKey, "back", 1.5)],
-            Chars("!@#$%^&*()"),
-            Chars("-_=+[]{};:"),
-            [new("Shift", "shift", 1.5), .. Chars("\"~`\\|/<>€£")],
-            [new("ABC", "symbols", 1.5), new("@", "char"), new("space", "space", 5), new(LeftKey, "left"), new(RightKey, "right"), new(EnterKey, "enter", 2)],
-        ],
-    };
+            .. middle,
+            BottomRow(layout == "sym" ? "ABC" : "&123", lang.Code),
+        ];
+    }
+
     static readonly Dictionary<string, string> Accents = new()
     {
         ["a"] = "àáâäãåæ", ["e"] = "èéêëē", ["i"] = "ìíîï", ["o"] = "òóôöõøœ", ["u"] = "ùúûü", ["c"] = "ç", ["n"] = "ñ",
@@ -64,7 +69,7 @@ internal sealed class ControllerKeyboard : OverlayWindow
     };
 
     const double U = 54, G = 6, KH = 46, Pad = 18, Head = 44, Foot = 40, SKH = KH * 0.78;
-    static readonly double RowW = 11.5 * U + 10.5 * G;
+    static readonly double RowW = 12 * U + 11 * G;
 
     readonly App app;
     readonly WindowsDesktop typing;
@@ -73,6 +78,10 @@ internal sealed class ControllerKeyboard : OverlayWindow
     readonly DispatcherTimer flashTimer = new() { Interval = TimeSpan.FromMilliseconds(90) };
     readonly List<List<Cell>> keys = [];
     string layout = "abc", shift = "off";
+    KeyboardLanguage lang = KeyboardLayouts.Get(KeyboardLayouts.Current());
+    Key[][] rows = [];
+    readonly DispatcherTimer langWatch = new() { Interval = TimeSpan.FromMilliseconds(700) };
+    nint seenLayout;   // the typed-in window's layout when we last looked
     (int R, int C) sel = (3, 4);
     (int R, int C)? flash;
     (int R, int C, string[] Choices)? hold;   // type button held on a key with accents
@@ -100,6 +109,20 @@ internal sealed class ControllerKeyboard : OverlayWindow
         Content = frame;
         Title = "Controller keyboard";
         holdTimer.Tick += (_, _) => OpenPicker();
+        langWatch.Tick += (_, _) =>
+        {
+            // follow a language switch made with Win+Space or the taskbar while the keyboard is open
+            // (only a real change: an app that ignores our switch request mustn't undo the language key)
+            nint now = KeyboardLayouts.Current();
+            if (now == 0 || now == seenLayout || hold is not null || picker is not null)
+                return;
+            seenLayout = now;
+            if (now != lang.Hkl)
+            {
+                UseLanguage(KeyboardLayouts.Get(now));
+                Draw();
+            }
+        };
         flashTimer.Tick += (_, _) =>
         {
             flashTimer.Stop();
@@ -112,14 +135,39 @@ internal sealed class ControllerKeyboard : OverlayWindow
         canvas.Background = Brushes.Transparent;
     }
 
-    Key[][] Rows => Layouts[layout];
+    Key[][] Rows => rows;
+
+    /// <summary>What a key types right now (Shift, Caps lock and the keyboard language included).</summary>
+    string Shown(Key k)
+    {
+        if (k.Kind != "char")
+            return k.Label;
+        string up = k.Shifted ?? k.Label.ToUpper(System.Globalization.CultureInfo.CurrentCulture);
+        return shift switch
+        {
+            "once" => up,
+            "caps" => char.IsLetter(k.Label[0]) ? up : k.Label,
+            _ => k.Label,
+        };
+    }
+
+    void UseLanguage(KeyboardLanguage l)
+    {
+        lang = l;
+        rows = BuildRows();
+        int r = Math.Min(sel.R, rows.Length - 1);
+        sel = (r, Math.Min(sel.C, rows[r].Length - 1));
+    }
 
     // ---------------- open / close ----------------
     public void ShowKeyboard()
     {
         ResetHold();
         (layout, shift, sel) = ("abc", "off", (3, 4));
+        nint current = seenLayout = KeyboardLayouts.Current();
+        UseLanguage(current != 0 ? KeyboardLayouts.Get(current) : lang);
         IsOpen = true;
+        langWatch.Start();
         Draw();
         Prepare();
         if (userPos is { } p)
@@ -138,6 +186,7 @@ internal sealed class ControllerKeyboard : OverlayWindow
     {
         ResetHold();
         IsOpen = false;
+        langWatch.Stop();
         mouseHold = false;
         dragFrom = null;
         FadeOut(120);
@@ -158,13 +207,16 @@ internal sealed class ControllerKeyboard : OverlayWindow
         double mid = Head / 2 + 2;
         Put(Text("", 15, "Accent", icon: true), Pad, mid, left: true);
         Put(Text("Keyboard", 13, "Text", bold: true), Pad + 28, mid, left: true);
-        string state = shift switch { "once" => "Shift", "caps" => "Caps lock", _ => "" };
+        string state = lang.Name;
         if (layout == "sym")
-            state = "Symbols" + (state.Length > 0 ? $" · {state}" : "");
-        if (state.Length > 0)
-            Put(Text(state, 11, "Accent", bold: true), Pad + 112, mid, left: true);
+            state += " · Symbols";
+        state += shift switch { "once" => " · Shift", "caps" => " · Caps lock", _ => "" };
+        Put(Text(state, 11, "Accent", bold: true), Pad + 112, mid, left: true);
         double cx = canvas.Width - Pad - 10;
-        var hint = Text("hold A on a key with a dot for accents   ·   drag here to move", 10, "Muted");
+        var st = app.Status;
+        string typeBtn = (Actions.KeyboardRoles.GetValueOrDefault(st.Profile ?? "xinput") ?? new Dictionary<string, string>())
+            .Where(kv => kv.Value == "press").Select(kv => Actions.ShortLabel(st.Profile ?? "xinput", kv.Key, st.Style)).FirstOrDefault() ?? "A";
+        var hint = Text($"hold {typeBtn} on a key with a dot for accents   ·   drag here to move", 10, "Muted");
         hint.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         Put(hint, cx - 30 - hint.DesiredSize.Width, mid, left: true);
         closeBox = new Rect(cx - 16, Head / 2 - 14, 32, 32);
@@ -191,9 +243,8 @@ internal sealed class ControllerKeyboard : OverlayWindow
                 Canvas.SetLeft(cell, box.X);
                 Canvas.SetTop(cell, box.Y);
                 canvas.Children.Add(cell);
-                string text = k.Kind == "char" && shift != "off" && char.IsLetter(k.Label[0]) ? k.Label.ToUpperInvariant()
-                    : k.Kind == "shift" && shift == "caps" ? "CAPS" : k.Label;
-                bool icon = text.Length == 1 && text[0] >= '';
+                string text = k.Kind == "shift" && shift == "caps" ? "CAPS" : Shown(k);
+                bool icon = text.Length == 1 && text[0] >= '' && text[0] <= '';
                 if (k.Kind == "space")
                 {
                     var bar = new Border { Width = box.Width * 0.4, Height = 2, IsHitTestVisible = false };
@@ -201,6 +252,16 @@ internal sealed class ControllerKeyboard : OverlayWindow
                     Canvas.SetLeft(bar, box.X + box.Width * 0.3);
                     Canvas.SetTop(bar, box.Bottom - 14);
                     canvas.Children.Add(bar);
+                }
+                else if (k.Kind == "lang")   // globe + language code, e.g. "EN"
+                {
+                    var globe = Text("", 13, fg, icon: true);
+                    var code = Text(text, 12, fg, bold: true);
+                    globe.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                    code.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                    double w = globe.DesiredSize.Width + 6 + code.DesiredSize.Width, x0 = box.X + (box.Width - w) / 2;
+                    Put(globe, x0, box.Y + box.Height / 2, left: true);
+                    Put(code, x0 + globe.DesiredSize.Width + 6, box.Y + box.Height / 2, left: true);
                 }
                 else
                     Put(Text(text, icon ? 14 : k.Kind == "char" ? 16 : k.Kind == "combo" ? 11 : 12, fg, icon, bold: !icon), box.X + box.Width / 2, box.Y + box.Height / 2);
@@ -269,8 +330,8 @@ internal sealed class ControllerKeyboard : OverlayWindow
     {
         if (k.Kind != "char" || !Accents.TryGetValue(k.Label.ToLowerInvariant(), out var acc))
             return null;
-        bool up = shift != "off" && char.IsLetter(k.Label[0]);
-        return [up ? k.Label.ToUpperInvariant() : k.Label, .. acc.Select(a => up && a != 'ß' ? char.ToUpperInvariant(a).ToString() : a.ToString())];
+        bool up = Shown(k) != k.Label && char.IsLetter(k.Label[0]);
+        return [Shown(k), .. acc.Select(a => up && a != 'ß' ? char.ToUpperInvariant(a).ToString() : a.ToString())];
     }
 
     void DrawPicker()
@@ -439,7 +500,7 @@ internal sealed class ControllerKeyboard : OverlayWindow
     void PressSelected()
     {
         var k = keys[sel.R][sel.C].Key;
-        Activate(k.Kind, k.Label, sel);
+        Activate(k.Kind, k.Kind == "char" ? Shown(k) : k.Label, sel);
     }
 
     void Activate(string kind, string? value, (int, int)? pos)
@@ -447,7 +508,7 @@ internal sealed class ControllerKeyboard : OverlayWindow
         switch (kind)
         {
             case "char":
-                typing.TypeText(shift != "off" && char.IsLetter(value![0]) ? value.ToUpperInvariant() : value!);
+                typing.TypeText(value!);
                 if (shift == "once")
                     shift = "off";
                 break;
@@ -460,10 +521,38 @@ internal sealed class ControllerKeyboard : OverlayWindow
             case "shift": shift = shift switch { "off" => "once", "once" => "caps", _ => "off" }; break;
             case "symbols":
                 layout = layout == "abc" ? "sym" : "abc";
-                sel = (sel.R, Math.Min(sel.C, Rows[sel.R].Length - 1));
+                UseLanguage(lang);
+                break;
+            case "lang":
+                NextLanguage();
                 break;
         }
         Flash(pos);
+    }
+
+#if DEBUG
+    /// <summary>Development only: shows another installed language without switching any window.</summary>
+    internal void PreviewLanguage(nint hkl)
+    {
+        UseLanguage(KeyboardLayouts.Get(hkl));
+        Draw();
+    }
+#endif
+
+    void NextLanguage()
+    {
+        var all = KeyboardLayouts.Installed();
+        if (all.Count < 2)
+        {
+            app.Notify("Only one keyboard language is installed - add more in Windows Settings > Time & language", Tone.Info, important: true);
+            return;
+        }
+        int i = all.ToList().FindIndex(l => l.Hkl == lang.Hkl);
+        var next = all[(i + 1) % all.Count];
+        seenLayout = KeyboardLayouts.Current();
+        UseLanguage(next);
+        KeyboardLayouts.SwitchForegroundTo(next.Hkl);   // the app being typed in follows, like Win+Space
+        app.Engine.Send(new BuzzCommand("tick", RumbleCategory.Nav));
     }
 
     void Flash((int, int)? pos)
