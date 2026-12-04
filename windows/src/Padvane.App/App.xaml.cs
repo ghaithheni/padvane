@@ -135,6 +135,12 @@ public partial class App : Application
             Dispatcher.BeginInvoke(() => Notify("Padvane is running in the tray", Tone.Info), DispatcherPriority.ApplicationIdle);
         else
             ShowWindow();
+        if (!Cfg.Onboarded)   // first run: a short tour of the controller
+            Dispatcher.BeginInvoke(() =>
+            {
+                ShowWindow();
+                window?.StartTour();
+            }, DispatcherPriority.ApplicationIdle);
     }
 
     /// <summary>One copy at a time. A second start brings the running copy's window to the front instead.</summary>
@@ -250,6 +256,11 @@ public partial class App : Application
                     o.Opacity = 1;
                     root = o;
                 }
+                else if (page == "Tour")
+                {
+                    window.StartTour();
+                    window.TourMark("move");
+                }
                 else
                     window.OpenTab(parts[0], parts.Length > 1 ? parts[1] : null);
                 root.UpdateLayout();
@@ -336,7 +347,11 @@ public partial class App : Application
                 Captured?.Invoke(c.Button);
                 break;
             case RadialEvent r:
-                if (r.Action == "open") quickMenu?.Open(r.X, r.Y, r.Items ?? []);
+                if (r.Action == "open")
+                {
+                    quickMenu?.Open(r.X, r.Y, r.Items ?? []);
+                    window?.TourMark("radial");
+                }
                 else if (r.Action == "sel") quickMenu?.Select(r.Selected);
                 else quickMenu?.Dismiss();
                 break;
@@ -362,6 +377,7 @@ public partial class App : Application
         if (k.Action == "open")
         {
             keyboard.ShowKeyboard();
+            window?.TourMark("keyboard");
             return;
         }
         if (k.Action == "close")

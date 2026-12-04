@@ -172,6 +172,8 @@ public partial class MainWindow : Window
         RefreshTips();
         RefreshControllerPage();
         UpdateInfo();
+        if (tourActive)
+            RefreshTour();
         if (current == "Profiles" && (st.Connected ? st.AppProfile : null) != shownActive)
             RefreshProfileList();
         if (!st.Connected)
@@ -218,6 +220,7 @@ public partial class MainWindow : Window
         var live = app.Engine.Live;
         var st = app.Status;
         view.Refresh(live, st.Enabled && !st.AutoPaused, cfg.Deadzone / 100.0, cfg.SwapSticks);
+        TourWatch(live, st);
         if (current == "Buttons")
             foreach (var (id, (row, _)) in rows)
                 row.SetResourceReference(Border.BackgroundProperty, live.Pressed(id) ? "AccentBg" : "Panel");
@@ -880,6 +883,7 @@ public partial class MainWindow : Window
         bk.Children.Add(Btn("Restore from file…", ImportFile));
         p.Children.Add(bk);
         var bottom = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 22, 0, 0) };
+        bottom.Children.Add(Btn("Take the tour", StartTour, primary: true));
         bottom.Children.Add(Btn("Reset all settings", ResetAll));
         p.Children.Add(bottom);
         p.Children.Add(new TextBlock { Text = $"Padvane {App.DisplayVersion}", Style = (Style)FindResource("Small"), Margin = new Thickness(0, 16, 0, 0) });
