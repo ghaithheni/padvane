@@ -863,11 +863,15 @@ public partial class MainWindow : Window
         SwitchRow(p, "Start hidden in the tray", "Don't open this window when the app starts.",
                   () => cfg.StartMinimized, v => cfg.StartMinimized = v);
         AdminSection(p);
+        UpdatesSection(p);
         Section(p, "Help");
-        Note(p, "Something not working? The log has the details of what happened - attach it when you report a problem.");
-        var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
-        bar.Children.Add(Btn("Report a problem", () => OpenUrl(App.IssuesUrl + "/new")));
-        bar.Children.Add(Btn("Open log folder", () => App.OpenFolder(Paths.DataDir)));
+        Note(p, "Something not working? Copy the diagnostics and paste them into your report - they list your setup and the app's recent log (no personal files).");
+        var bar = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
+        foreach (var b in new[] { Btn("Report a problem", () => OpenUrl(App.IssuesUrl + "/new")), Btn("Copy diagnostics", CopyDiagnostics), Btn("Open log folder", () => App.OpenFolder(Paths.DataDir)) })
+        {
+            b.Margin = new Thickness(0, 0, 8, 6);
+            bar.Children.Add(b);
+        }
         p.Children.Add(bar);
         Section(p, "Backup");
         Note(p, "Save every setting and profile to one file - to keep it safe or move it to another PC.");

@@ -21,6 +21,89 @@ public partial class MainWindow
         steamTimer.Tick += (_, _) => CheckSteam();
         steamTimer.Start();
         Dispatcher.BeginInvoke(CheckSteam, DispatcherPriority.ApplicationIdle);
+        updateTimer.Tick += (_, _) =>
+        {
+            updateTimer.Interval = TimeSpan.FromHours(6);
+            if (cfg.AutoUpdateCheck && DateTimeOffset.UtcNow.ToUnixTimeSeconds() - cfg.LastUpdateCheck > 20 * 3600)
+                CheckUpdates(manual: false);
+        };
+        updateTimer.Start();
+    }
+
+    // ---- updates
+    readonly DispatcherTimer updateTimer = new() { Interval = TimeSpan.FromSeconds(30) };   // first look shortly after start
+    TextBlock? updateStatus;
+    bool checkingUpdates;
+
+    void UpdatesSection(Panel p)
+    {
+        Section(p, "Updates");
+        SwitchRow(p, "Check for updates automatically", "Looks for a new version on GitHub about once a day. Nothing is downloaded without asking.",
+                  () => cfg.AutoUpdateCheck, v => cfg.AutoUpdateCheck = v);
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+        row.Children.Add(Btn("Check now", () => CheckUpdates(manual: true)));
+        updateStatus = new TextBlock { Text = $"You have {App.DisplayVersion}", Style = (Style)FindResource("Small"), VerticalAlignment = VerticalAlignment.Center };
+        row.Children.Add(updateStatus);
+        p.Children.Add(row);
+    }
+
+    async void CheckUpdates(bool manual)
+    {
+        if (checkingUpdates)
+            return;
+        checkingUpdates = true;
+        if (manual && updateStatus is not null)
+            updateStatus.Text = "Checking…";
+        ReleaseInfo? info = null;
+        string? error = null;
+        try { info = await Updates.CheckAsync(App.Version); }
+        catch (UpdateException e) { error = e.Message; }
+        finally { checkingUpdates = false; }
+        cfg.LastUpdateCheck = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        app.SaveSoon();
+        if (error is not null)
+        {
+            Log.Info($"update check failed: {error}");
+            if (updateStatus is not null) updateStatus.Text = $"Couldn't check: {error}";
+            if (manual) app.Notify($"Couldn't check for updates: {error}", Tone.Off, important: true);
+            return;
+        }
+        if (info is not null && Updates.IsNewer(info.Version, App.Version))
+        {
+            string shown = info.Version.Replace('-', ' ');
+            Log.Info($"update available: {info.Version}");
+            if (updateStatus is not null) updateStatus.Text = $"Version {shown} is available";
+            if (manual || info.Version != cfg.SkipVersion)
+            {
+                closedNotices.Remove("update");
+                ShowNotice("update", $"Padvane {shown} is available (you have {App.DisplayVersion}).", warn: false,
+                    ("Download", () => { OpenUrl(info.Url); HideNotice(); }, true),
+                    ("Skip this version", () => { cfg.SkipVersion = info.Version; app.SaveSoon(); HideNotice(); }, false));
+            }
+        }
+        else
+        {
+            if (updateStatus is not null) updateStatus.Text = $"You're up to date ({App.DisplayVersion})";
+            if (manual) app.Notify("You have the latest version", Tone.On, important: true);
+        }
+    }
+
+    // ---- diagnostics
+    void CopyDiagnostics()
+    {
+        var extra = new Dictionary<string, string>
+        {
+            ["Admin rights"] = (AdminRights.Elevated ? "yes" : "no") + (cfg.AdminMode ? " (admin mode on)" : ""),
+            ["Steam running"] = Process.GetProcessesByName("steam").Length > 0 ? "yes" : "no",
+        };
+        try { Clipboard.SetText(Diagnostics.Report(App.Version, app.Status, cfg, extra)); }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            app.Notify("Couldn't reach the clipboard - try again", Tone.Off, important: true);
+            return;
+        }
+        Log.Info("diagnostics copied");
+        app.Notify("Diagnostics copied - paste them into your bug report", Tone.Info, important: true);
     }
 
     public void ShowNotice(string kind, string text, bool warn, params (string Label, Action Click, bool Primary)[] actions)
