@@ -1,7 +1,7 @@
 """Settings: defaults, loading/saving and cleaning up imported data."""
 import json
 
-from . import CONFIG_PATH
+from . import APP_NAME, CONFIG_PATH, VERSION
 from .actions import ACTION_LABEL, DEFAULT_MAPPINGS, DEFAULT_RADIAL
 
 
@@ -21,6 +21,8 @@ DEFAULTS = {
     "rumble_modes": True,
     "overlay": False, "overlay_corner": "br", "overlay_size": "m", "overlay_opacity": 90,
     "overlay_names": True, "overlay_autohide": False,
+    "start_with_windows": False, "admin_mode": False, "steam_warning": True,
+    "auto_update_check": True, "last_update_check": 0.0, "skip_version": "",
     "app_profiles": [],
     "profiles": {"xinput": {}, "generic": {}},
 }
@@ -107,3 +109,52 @@ def get_mapping(cfg, profile, app_profile=None):
     if p:
         m.update(p.get("buttons", {}).get(profile, {}))
     return m
+
+
+# =====================================================================
+#  Profile files (export / import / backup)
+# =====================================================================
+FILE_FORMAT = 1
+BACKUP_SKIP = ("geometry", "tray_hint_shown", "onboarded", "last_update_check", "skip_version")
+
+
+def file_payload(kind, cfg, profile=None):
+    """What goes into an exported .cmprofile file. kind: 'profile', 'default' or 'backup'."""
+    if kind == "profile":
+        data = {"name": profile["name"], "apps": profile["apps"], "buttons": profile["buttons"]}
+    elif kind == "default":
+        data = {"buttons": cfg["profiles"], "radial_items": cfg["radial_items"]}
+    elif kind == "backup":
+        data = {k: v for k, v in cfg.items() if k not in BACKUP_SKIP}
+    else:
+        raise ValueError(kind)
+    return {"app": APP_NAME, "format": FILE_FORMAT, "version": VERSION, "type": kind, "data": data}
+
+
+def parse_file(data):
+    """Validate a loaded .cmprofile file. Returns (kind, cleaned data); raises ValueError if unusable.
+      profile -> a ready-to-add app profile (new id)
+      default -> {"profiles": ..., "radial_items": ... or None}
+      backup  -> a complete, repaired config"""
+    if not isinstance(data, dict) or data.get("app") != APP_NAME or not isinstance(data.get("data"), dict):
+        raise ValueError("not a Controller Mouse file")
+    kind, body = data.get("type"), data["data"]
+    if kind == "profile":
+        cleaned = clean_app_profiles([{**body, "id": None}])
+        if not cleaned:
+            raise ValueError("the profile is empty or damaged")
+        return kind, cleaned[0]
+    if kind == "default":
+        items = body.get("radial_items")
+        ok = isinstance(items, list) and len(items) == 8 and all(i in ACTION_LABEL for i in items)
+        return kind, {"profiles": clean_buttons(body.get("buttons")), "radial_items": list(items) if ok else None}
+    if kind == "backup":
+        return kind, merge_config(body)
+    raise ValueError("this file type isn't supported by this version")
+
+
+def unique_name(name, taken):
+    base, n, out = name, 2, name
+    while out in taken:
+        out, n = f"{base} {n}", n + 1
+    return out

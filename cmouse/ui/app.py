@@ -3,12 +3,16 @@ import ctypes
 import json
 import os
 import queue
+import subprocess
+import threading
+import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import ttk
 
 from . import theme
-from .. import APP_NAME, BASE_DIR, VERSION
+from .. import APP_NAME, BASE_DIR, DATA_DIR, VERSION
+from .. import diagnostics, system, updater
 from ..actions import (
     ACTIONS,
     ACTION_GLYPH,
@@ -24,15 +28,16 @@ from ..actions import (
     short_label,
 )
 from ..config import (
-    clean_app_profiles,
-    clean_buttons,
     default_config,
+    file_payload,
     find_app_profile,
     get_mapping,
     load_config,
-    merge_config,
+    parse_file,
     save_config,
+    unique_name,
 )
+from ..diagnostics import log
 from ..engine import Engine
 from ..icons import ensure_icons
 from ..system import get_startup, set_startup
@@ -69,10 +74,18 @@ class App:
         self.listening = False
         self._listen_job = None
         self._hint_text = ""
+        self.after_exit = None        # run by main() once the window has closed (restart, update)
+        self.notice_state = None      # (kind, data) shown in the notice bar
+        self.notices_closed = set()
+        self.steam_shown = False
+        self._checking = False
+        if get_startup() and not self.cfg.get("start_with_windows"):
+            self.cfg["start_with_windows"] = True   # set up by an older version
 
         root = self.root = tk.Tk()
         root.withdraw()
         root.title(f"{APP_NAME} (Beta)")
+        root.report_callback_exception = self._tk_error
         import tkinter.font as tkfont
         if theme.ICON_FONT not in tkfont.families(root):
             theme.ICON_FONT = "Segoe MDL2 Assets"
@@ -101,6 +114,8 @@ class App:
             if not self.cfg.get("onboarded"):
                 root.after(600, self.tutorial.start)
         root.after(30, self.tick)
+        root.after(4000, self._steam_tick)
+        root.after(8000, self._auto_update_check)
 
     # ---------------- building ----------------
     def _metrics(self):
@@ -146,6 +161,8 @@ class App:
         self._build_ui()
         self.show_tab(tab)
         self.on_status(self.status)
+        if self.notice_state:
+            self.show_notice(*self.notice_state)
         if self.cfg.get("overlay"):
             self.pad_overlay.show()
         # make sure the window is big enough for the new size
@@ -250,6 +267,7 @@ class App:
         self.chip_batt_i = tk.Label(self.chip, font=(theme.ICON_FONT, F(11)), bg=theme.PANEL2, fg=theme.MUTED)
         self.chip_batt = tk.Label(self.chip, font=self.f_h, bg=theme.PANEL2, fg=theme.TEXT)
         self.chip_shown = False
+        self.notice_bar = tk.Frame(self.root, bg=theme.PANEL2)   # packed by show_notice()
 
     def update_chip(self, st):
         link = st.get("link") if st["connected"] else None
@@ -280,7 +298,7 @@ class App:
 
     def _build_body(self):
         P, S = self.P, self.S
-        body = tk.Frame(self.root, bg=theme.BG)
+        body = self.body_frame = tk.Frame(self.root, bg=theme.BG)
         body.pack(fill="both", expand=True, padx=P, pady=P)
 
         left = tk.Frame(body, bg=theme.PANEL, padx=P, pady=P)
@@ -882,9 +900,8 @@ class App:
                                             defaultextension=".cmprofile", filetypes=self.FILE_TYPES)
         if not path:
             return False
-        data = {"app": APP_NAME, "format": 1, "version": VERSION, **payload}
         try:
-            Path(path).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+            Path(path).write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
         except OSError as e:
             self.toast.show(f"Couldn't save the file: {e.strerror or e}", theme.TONES["off"])
             return False
@@ -892,19 +909,13 @@ class App:
 
     def export_profile(self, pid):
         p = find_app_profile(self.cfg, pid)
-        if p:
-            payload = {"type": "profile", "data": {"name": p["name"], "apps": p["apps"], "buttons": p["buttons"]}}
-            name = p["name"]
-        else:
-            payload = {"type": "default", "data": {"buttons": self.cfg["profiles"],
-                                                   "radial_items": self.cfg["radial_items"]}}
-            name = "Default layout"
+        payload = file_payload("profile" if p else "default", self.cfg, p)
+        name = p["name"] if p else "Default layout"
         if self._write_file("Export profile", name, payload):
             self.toast.show(f"Exported \"{name}\"", theme.TONES["info"])
 
     def backup_settings(self):
-        data = {k: v for k, v in self.cfg.items() if k not in ("geometry", "tray_hint_shown", "onboarded")}
-        if self._write_file("Back up all settings", "Controller Mouse backup", {"type": "backup", "data": data}):
+        if self._write_file("Back up all settings", "Controller Mouse backup", file_payload("backup", self.cfg)):
             self.toast.show("Settings backed up", theme.TONES["info"])
 
     def import_file(self):
@@ -914,56 +925,39 @@ class App:
         if not path:
             return
         try:
-            data = json.loads(Path(path).read_text(encoding="utf-8"))
-            ok = isinstance(data, dict) and data.get("app") == APP_NAME and isinstance(data.get("data"), dict)
-        except (OSError, ValueError):
-            ok = False
-        if not ok:
-            self.toast.show("That isn't a Controller Mouse profile or backup", theme.TONES["off"])
+            kind, body = parse_file(json.loads(Path(path).read_text(encoding="utf-8")))
+        except (OSError, ValueError) as e:
+            self.toast.show(f"Can't use that file: {e}", theme.TONES["off"])
             return
-        kind, body = data.get("type"), data["data"]
         if kind == "profile":
-            cleaned = clean_app_profiles([{**body, "id": None}])
-            if not cleaned:
-                self.toast.show("That profile file is empty or damaged", theme.TONES["off"])
-                return
-            p = cleaned[0]
-            names = {x["name"] for x in self.cfg["app_profiles"]}
-            base, n = p["name"], 2
-            while p["name"] in names:
-                p["name"], n = f"{base} {n}", n + 1
-            self.cfg["app_profiles"].append(p)
-            self.sel_profile = p["id"]
+            body["name"] = unique_name(body["name"], {x["name"] for x in self.cfg["app_profiles"]})
+            self.cfg["app_profiles"].append(body)
+            self.sel_profile = body["id"]
             self.schedule_save()
             self.show_tab("Profiles")
-            self.toast.show(f"Imported \"{p['name']}\"", theme.TONES["info"])
+            self.toast.show(f"Imported \"{body['name']}\"", theme.TONES["info"])
         elif kind == "default":
             if not messagebox.askyesno("Import Default layout", "Replace your Default buttons and quick menu "
                                        "with the ones in this file?", parent=self.root):
                 return
-            self.cfg["profiles"] = clean_buttons(body.get("buttons"))
-            items = body.get("radial_items")
-            if isinstance(items, list) and len(items) == 8 and all(i in ACTION_LABEL for i in items):
-                self.cfg["radial_items"] = list(items)
+            self.cfg["profiles"] = body["profiles"]
+            if body["radial_items"]:
+                self.cfg["radial_items"] = body["radial_items"]
             self.schedule_save()
             self._rebuild_mapping()
             self.toast.show("Default layout imported", theme.TONES["info"])
-        elif kind == "backup":
+        else:   # backup
             if not messagebox.askyesno("Restore backup", "Replace all your settings and profiles with the ones "
                                        "in this backup?", parent=self.root):
                 return
-            fresh = merge_config(body)
-            for keep in ("geometry", "tray_hint_shown", "onboarded"):
-                fresh[keep] = self.cfg.get(keep)
+            for keep in ("geometry", "tray_hint_shown", "onboarded", "admin_mode", "start_with_windows"):
+                body[keep] = self.cfg.get(keep)
             self.cfg.clear()
-            self.cfg.update(fresh)
+            self.cfg.update(body)
             save_config(self.cfg)
             self.tray.overlay = bool(self.cfg.get("overlay"))
             self.rebuild()
             self.toast.show("Backup restored", theme.TONES["info"])
-        else:
-            self.toast.show("That file type isn't supported by this version", theme.TONES["off"])
-
     def _refresh_profile_list_only(self):
         details = self.prof_detail.winfo_children()
         focus = self.root.focus_get()
@@ -1190,9 +1184,40 @@ class App:
         self._section(f, "Startup", top=10)
         self._switch_row(f, "start_with_windows", "Start with Windows",
                          "Launch automatically (in the tray) when you sign in.",
-                         on_change=set_startup, value=get_startup())
+                         on_change=self.set_start_with_windows)
         self._switch_row(f, "start_minimized", "Start hidden in the tray",
                          "Don't open this window when the app starts.")
+
+        self._section(f, "Admin rights", top=10)
+        self.admin_status = tk.Label(f, font=self.f_small, bg=theme.PANEL, justify="left", anchor="w",
+                                     wraplength=int(450 * S))
+        self.admin_status.pack(anchor="w", fill="x", pady=(0, int(4 * S)))
+        self._switch_row(f, "admin_switch", "Run with admin rights",
+                         "Windows blocks normal apps from clicking or typing in windows that run as administrator "
+                         "(Task Manager, installers, some settings). With this on, the controller works everywhere. "
+                         "Asks for permission once.",
+                         on_change=self.set_admin_mode, value=bool(self.cfg.get("admin_mode")))
+        self._refresh_admin_status()
+
+        self._section(f, "Updates", top=10)
+        self._switch_row(f, "auto_update_check", "Check for updates automatically",
+                         "Looks for a new version on GitHub about once a day. Nothing is installed without asking.")
+        up = tk.Frame(f, bg=theme.PANEL)
+        up.pack(fill="x", pady=(int(6 * S), 0))
+        self._button(up, "Check now", lambda: self.check_updates(manual=True)).pack(side="left")
+        self.update_status = tk.Label(up, text=f"You have {VERSION.replace('-', ' ')}", font=self.f_small,
+                                      bg=theme.PANEL, fg=theme.MUTED)
+        self.update_status.pack(side="left", padx=int(10 * S))
+
+        self._section(f, "Diagnostics", top=14)
+        tk.Label(f, text="Something not working? Copy this report and paste it into your bug report - it lists "
+                         "your setup and the app's recent log (no personal files).",
+                 font=self.f_small, bg=theme.PANEL, fg=theme.MUTED, wraplength=int(450 * S), justify="left").pack(
+            anchor="w")
+        dg = tk.Frame(f, bg=theme.PANEL)
+        dg.pack(fill="x", pady=(int(8 * S), 0))
+        self._button(dg, "Copy diagnostics", self.copy_diagnostics).pack(side="left")
+        self._button(dg, "Open log folder", lambda: os.startfile(str(DATA_DIR))).pack(side="left", padx=int(8 * S))
         self._section(f, "Backup", top=10)
         tk.Label(f, text="Save every setting and profile to one file - to keep it safe or move it to another PC.",
                  font=self.f_small, bg=theme.PANEL, fg=theme.MUTED, wraplength=int(450 * S), justify="left").pack(anchor="w")
@@ -1210,7 +1235,8 @@ class App:
 
     def reset_all(self):
         fresh = default_config()
-        for keep in ("tray_hint_shown", "onboarded", "geometry", "app_profiles", "kb_v1"):
+        for keep in ("tray_hint_shown", "onboarded", "geometry", "app_profiles", "kb_v1", "admin_mode",
+                     "start_with_windows", "last_update_check", "skip_version"):
             fresh[keep] = self.cfg.get(keep, fresh[keep])
         look_changed = any(self.cfg.get(k) != fresh[k] for k in ("theme", "accent", "ui_scale"))
         self.cfg.clear()
@@ -1266,6 +1292,245 @@ class App:
             self.root.after_cancel(self._save_job)
         save_config(self.cfg)
         self.root.destroy()
+
+    # ---- notice bar (Steam, admin windows, updates)
+    def show_notice(self, kind, data=None):
+        self.notice_state = (kind, data)
+        bar, S = self.notice_bar, self.S
+        for w in bar.winfo_children():
+            w.destroy()
+        if kind == "update":
+            bg, fg, glyph = theme.ACCENT_BG, theme.ACCENT, "\ue896"
+            text = (f"Version {data['version'].replace('-', ' ')} is available "
+                    f"(you have {VERSION.replace('-', ' ')}).")
+            actions = [("Update now", lambda: self.install_update(data), True)]
+            if data.get("url"):
+                actions.append(("What's new", lambda: os.startfile(data["url"]), False))
+            actions.append(("Skip", lambda: self._skip_version(data["version"]), False))
+        elif kind == "steam":
+            bg, fg, glyph = theme.WARN_BG, theme.WARN, "\ue7ba"
+            text = ("Steam is running. If the cursor moves too fast or clicks twice, Steam is controlling the "
+                    "mouse too: in Steam, open Settings > Controller and turn off Steam Input for your controller.")
+            actions = [("Don't show again", self._steam_never, False)]
+        else:   # admin
+            bg, fg, glyph = theme.WARN_BG, theme.WARN, "\ue7ba"
+            text = (f"{data or 'A window'} runs as administrator, so Windows blocks controller clicks and typing "
+                    f"in it. Turn on admin rights to control every window.")
+            actions = [("Turn on admin rights", lambda: self.set_admin_mode(True), True)]
+        bar.config(bg=bg, padx=int(12 * S), pady=int(8 * S))
+        tk.Label(bar, text=glyph, font=(theme.ICON_FONT, F(12)), bg=bg, fg=fg).pack(
+            side="left", anchor="n", padx=(0, int(10 * S)), pady=(int(2 * S), 0))
+        x = tk.Label(bar, text="\ue711", font=(theme.ICON_FONT, F(9)), bg=bg, fg=theme.MUTED, cursor="hand2")
+        x.pack(side="right", anchor="n", padx=(int(10 * S), 0), pady=(int(4 * S), 0))
+        x.bind("<Button-1>", lambda e: self.hide_notice(remember=True))
+        for label, cmd, primary in reversed(actions):
+            b = self._button(bar, label, cmd, primary=primary)
+            b.config(padx=int(10 * S), pady=int(3 * S))
+            b.pack(side="right", anchor="n", padx=(int(6 * S), 0))
+        wrap = int((560 if len(actions) == 1 else 420) * S)
+        tk.Label(bar, text=text, font=self.f_small, bg=bg, fg=theme.TEXT, justify="left", anchor="w",
+                 wraplength=wrap).pack(side="left", fill="x", expand=True)
+        if not bar.winfo_manager():
+            bar.pack(fill="x", padx=self.P, pady=(int(10 * S), 0), before=self.body_frame)
+
+    def hide_notice(self, remember=False):
+        if remember and self.notice_state:
+            self.notices_closed.add(self.notice_state[0])
+        self.notice_state = None
+        self.notice_bar.pack_forget()
+
+    def _steam_tick(self):
+        try:
+            if self.cfg.get("steam_warning") and self.status["connected"] and not self.steam_shown:
+                if system.steam_running():
+                    self.steam_shown = True
+                    log.info("Steam is running (it can map the controller to the mouse as well)")
+                    if not self.notice_state and "steam" not in self.notices_closed:
+                        self.show_notice("steam")
+        finally:
+            self.root.after(10000, self._steam_tick)
+
+    def _steam_never(self):
+        self.cfg["steam_warning"] = False
+        self.schedule_save()
+        self.hide_notice()
+
+    # ---- admin rights
+    def _refresh_admin_status(self):
+        if not hasattr(self, "admin_status") or not self.admin_status.winfo_exists():
+            return
+        if system.is_elevated():
+            txt, col = "●  Running with admin rights - every window can be controlled.", theme.ACCENT
+        elif self.cfg.get("admin_mode"):
+            txt, col = ("●  Admin rights are on, but this copy started without them. Close it from the tray "
+                        "and start it again."), theme.WARN
+        else:
+            txt, col = ("●  Running with normal rights - windows that run as administrator (like Task Manager) "
+                        "can't be controlled."), theme.MUTED
+        self.admin_status.config(text=txt, fg=col)
+
+    def set_admin_mode(self, on):
+        sw = self.switches.get("admin_switch")
+        if on:
+            self.toast.show("Confirm the Windows prompt to allow admin rights", theme.TONES["info"])
+            self.root.update()
+            ok = system.create_admin_task()
+            if not ok:
+                if sw:
+                    sw.set(False)
+                why = " - the prompt was cancelled" if ok is None else ""
+                self.toast.show("Admin rights not turned on" + why, theme.TONES["off"])
+                return
+            self.cfg["admin_mode"] = True
+            try:
+                set_startup(False)   # from now on the admin task starts the app at sign-in
+            except OSError:
+                pass
+            save_config(self.cfg)
+            log.info("admin rights turned on")
+            if sw and not sw.value:
+                sw.set(True)
+            if self.notice_state and self.notice_state[0] == "admin":
+                self.hide_notice()
+            if not system.is_elevated():
+                self.toast.show("Restarting with admin rights…", theme.TONES["info"])
+                self.after_exit = lambda: system.start_admin_task(show=True)
+                self.root.after(800, self.quit)
+        else:
+            ok = system.delete_admin_task()
+            if not ok:
+                if sw:
+                    sw.set(True)
+                why = " - the prompt was cancelled" if ok is None else ""
+                self.toast.show("Admin rights not turned off" + why, theme.TONES["off"])
+                return
+            self.cfg["admin_mode"] = False
+            if self.cfg.get("start_with_windows"):
+                try:
+                    set_startup(True)
+                except OSError:
+                    pass
+            save_config(self.cfg)
+            log.info("admin rights turned off")
+            if system.is_elevated():
+                self.toast.show("Restarting without admin rights…", theme.TONES["info"])
+                bat = BASE_DIR / "Start Controller Mouse.bat"
+                # started through Explorer so the new copy doesn't inherit our admin rights
+                self.after_exit = lambda: subprocess.Popen(["explorer.exe", str(bat)])
+                self.root.after(800, self.quit)
+        self._refresh_admin_status()
+
+    def set_start_with_windows(self, on):
+        if self.cfg.get("admin_mode") and system.task_exists():
+            set_startup(False)   # the admin task starts the app at sign-in and checks this setting
+        else:
+            set_startup(on)
+
+    # ---- updates
+    def _set_update_status(self, text):
+        if hasattr(self, "update_status") and self.update_status.winfo_exists():
+            self.update_status.config(text=text)
+
+    def _auto_update_check(self):
+        if self.cfg.get("auto_update_check") and time.time() - float(self.cfg.get("last_update_check") or 0) > 20 * 3600:
+            self.check_updates(manual=False)
+        self.root.after(6 * 3600 * 1000, self._auto_update_check)
+
+    def check_updates(self, manual=True):
+        if self._checking:
+            return
+        self._checking = True
+        if manual:
+            self._set_update_status("Checking…")
+
+        def work():
+            try:
+                info, err = updater.check(), None
+            except updater.UpdateError as e:
+                info, err = None, str(e)
+            except Exception:
+                log.exception("update check")
+                info, err = None, "unexpected error (see the log)"
+            self.events.put(("update_result", info, manual, err))
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_update_result(self, info, manual, err):
+        self._checking = False
+        self.cfg["last_update_check"] = time.time()
+        self.schedule_save()
+        if err:
+            log.info("update check failed: %s", err)
+            self._set_update_status(f"Couldn't check: {err}")
+            if manual:
+                self.toast.show(f"Couldn't check for updates: {err}", theme.TONES["off"])
+            return
+        if info and updater.is_newer(info["version"]):
+            log.info("update available: %s", info["version"])
+            self._set_update_status(f"Version {info['version'].replace('-', ' ')} is available")
+            if manual or info["version"] != self.cfg.get("skip_version"):
+                self.show_notice("update", info)
+        else:
+            self._set_update_status(f"You're up to date ({VERSION.replace('-', ' ')})")
+            if manual:
+                self.toast.show("You have the latest version", theme.TONES["on"])
+
+    def _skip_version(self, version):
+        self.cfg["skip_version"] = version
+        self.schedule_save()
+        self.hide_notice()
+
+    def install_update(self, info):
+        from tkinter import messagebox
+        if not messagebox.askyesno("Update", f"Download and install version {info['version'].replace('-', ' ')}? "
+                                   "The app restarts afterwards. Your settings and profiles are kept.",
+                                   parent=self.root):
+            return
+        self.hide_notice()
+        self.toast.show("Downloading the update…", theme.TONES["info"])
+
+        def work():
+            try:
+                backup = updater.install(info)
+                self.events.put(("update_done", info["version"], str(backup), None))
+            except updater.UpdateError as e:
+                self.events.put(("update_done", info["version"], None, str(e)))
+            except Exception:
+                log.exception("update install")
+                self.events.put(("update_done", info["version"], None, "unexpected error (see the log)"))
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_update_done(self, version, backup, err):
+        if err:
+            log.info("update failed: %s", err)
+            self.toast.show(f"Update failed: {err}", theme.TONES["off"])
+            return
+        log.info("updated to %s (previous version saved in %s)", version, backup)
+        self.toast.show(f"Updated to {version.replace('-', ' ')} - restarting…", theme.TONES["on"])
+        from ..main import relaunch
+        self.after_exit = lambda: relaunch(self.cfg)
+        self.root.after(900, self.quit)
+
+    # ---- diagnostics
+    def copy_diagnostics(self):
+        extra = {
+            "Admin rights": ("yes" if system.is_elevated() else "no")
+                            + (" (admin mode on)" if self.cfg.get("admin_mode") else ""),
+            "Steam running": "yes" if system.steam_running() else "no",
+        }
+        text = diagnostics.report(self.status, self.cfg, extra)
+        self.root.clipboard_clear()
+        self.root.clipboard_append(text)
+        self.root.update()
+        log.info("diagnostics copied")
+        self.toast.show("Diagnostics copied - paste them into your bug report", theme.TONES["info"])
+
+    def _tk_error(self, exc, val, tb):
+        log.error("interface error", exc_info=(exc, val, tb))
+        try:
+            self.toast.show("Something went wrong - it was saved to the log (Options > Diagnostics)",
+                            theme.TONES["off"])
+        except Exception:
+            pass
 
     def notify(self, text, tone):
         if self.cfg.get("notifications"):
@@ -1353,6 +1618,17 @@ class App:
             self.on_keyboard(ev[1:])
         elif kind == "captured":
             self.on_captured(ev[1])
+        elif kind == "admin_hint":
+            if not self.cfg.get("admin_mode") and "admin" not in self.notices_closed:
+                self.show_notice("admin", ev[1])
+                self.toast.show("That window runs as administrator - see the note in Controller Mouse",
+                                theme.TONES["paused"])
+        elif kind == "update":
+            self.show_notice("update", ev[1])
+        elif kind == "update_result":
+            self.on_update_result(*ev[1:])
+        elif kind == "update_done":
+            self.on_update_done(*ev[1:])
         elif kind == "radial":
             if ev[1] == "open":
                 self.radial.open(ev[2], ev[3], ev[4])

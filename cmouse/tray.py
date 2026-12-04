@@ -62,6 +62,10 @@ class Tray(threading.Thread):
         wc.lpszClassName = self.CLASS
         RegisterClassExW(ctypes.byref(wc))
         self.hwnd = CreateWindowExW(0, self.CLASS, APP_NAME, 0, 0, 0, 0, 0, None, None, hinst, None)
+        try:   # with admin rights, still accept "show yourself" from a copy started without them
+            ctypes.windll.user32.ChangeWindowMessageFilterEx(self.hwnd, WM_SHOW_REQUEST, 1, None)
+        except Exception:
+            pass
         self._load_icons()
         self._notify(0)  # NIM_ADD
         msg = wintypes.MSG()

@@ -45,6 +45,15 @@ KB_ACCENTS = {
     "'": "’‘", "\"": "«»“”",
 }
 
+def accent_choices(value, shifted):
+    """Characters offered by a long press on a key (the plain one first), or None if it has none."""
+    acc = KB_ACCENTS.get(value.lower())
+    if not acc:
+        return None
+    up = shifted and value.isalpha()
+    return [value.upper() if up else value] + [a.upper() if (up and a != "ß") else a for a in acc]
+
+
 KB_LAYOUTS = {
     "abc": [
         KB_SHORTCUT_ROW,
@@ -207,14 +216,7 @@ class FloatingKeyboard(Overlay):
 
     # ---- accent picker ----
     def _accents_for(self, k):
-        if k["kind"] != "char":
-            return None
-        v = k["value"]
-        acc = KB_ACCENTS.get(v.lower())
-        if not acc:
-            return None
-        up = self.shift != "off" and v.isalpha()
-        return [v.upper() if up else v] + [a.upper() if (up and a != "ß") else a for a in acc]
+        return accent_choices(k["value"], self.shift != "off") if k["kind"] == "char" else None
 
     def _draw_popup(self):
         c, S, p = self.canvas, self.S, self.popup

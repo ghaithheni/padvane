@@ -8,7 +8,9 @@ import time
 from . import TICK
 from .actions import KB_REPEAT, KB_ROLES
 from .config import find_app_profile, get_mapping
+from .diagnostics import counters, log
 from .pads import RUMBLE_PATTERNS, controller_link, find_controller
+from .system import is_elevated, process_is_elevated
 from .win32 import (
     GetCursorPos,
     GetForegroundWindow,
@@ -79,7 +81,11 @@ class Engine(threading.Thread):
         self.fail_since = None    # when reads started failing (short dropouts are ridden out)
         self.stable = frozenset() # debounced buttons
         self.cand, self.cand_n = None, 0
-        self.guarded = set()      # stick buttons pressed by accident (ignored until released)
+        self.guarded = set()
+        self._glitch_log_t = 0.0
+        self.elevated = is_elevated()
+        self._fg_pid = None
+        self._admin_cache, self._admin_warned = {}, set()      # stick buttons pressed by accident (ignored until released)
         self.link = None         # "usb" / "bluetooth" / None
         self.battery = None       # "wired" / "empty" / "low" / "medium" / "full" / None
         self._next_batt = 0.0
@@ -134,6 +140,12 @@ class Engine(threading.Thread):
         if raw == self.cand:
             self.cand_n += 1
         else:
+            if self.cand_n == 1 and self.cand is not None and self.cand != self.stable:
+                counters["glitches filtered"] += 1   # seen on one read only, then gone
+                now = time.monotonic()
+                if now >= self._glitch_log_t:
+                    self._glitch_log_t = now + 2.0
+                    log.info("ignored a one-read button glitch: %s", ", ".join(sorted(self.cand ^ self.stable)))
             self.cand, self.cand_n = raw, 1
         if raw != self.stable and self.cand_n >= 2:
             self.stable = raw
@@ -146,6 +158,8 @@ class Engine(threading.Thread):
         for b, (x, y) in ((ls, (lx, ly)), (rs, (rx, ry))):
             if b in ids and b not in self.prev and b not in self.guarded and (x * x + y * y) ** 0.5 > 0.9:
                 self.guarded.add(b)
+                counters["accidental stick presses ignored"] += 1
+                log.info("ignored %s press while the stick was pushed to the edge", b)
             elif b not in ids:
                 self.guarded.discard(b)
         return ids - self.guarded if self.guarded else ids
@@ -418,8 +432,11 @@ class Engine(threading.Thread):
         if not h:
             return
         pid, exe = window_process(h)
-        if pid == os.getpid() or not exe:
+        if pid == os.getpid():
             return  # keep the current profile while our own window is in front
+        self._check_admin_window(pid, exe)
+        if not exe:
+            return
         match = None
         for p in self.cfg.get("app_profiles", []):
             if exe in [a.lower() for a in p.get("apps", [])]:
@@ -431,6 +448,18 @@ class Engine(threading.Thread):
             p = find_app_profile(self.cfg, match)
             self.toast(f"Profile: {p['name']}" if p else "Profile: Default", "info")
             self.buzz("profile", "modes")
+
+    def _check_admin_window(self, pid, exe):
+        """Windows blocks clicks and typing into windows that run as administrator unless we do too."""
+        if self.elevated or pid == self._fg_pid:
+            return
+        self._fg_pid = pid
+        if pid not in self._admin_cache:
+            self._admin_cache[pid] = process_is_elevated(pid)
+        if self._admin_cache[pid] and pid not in self._admin_warned:
+            self._admin_warned.add(pid)
+            log.info("window runs as administrator, controller input is blocked there: %s", exe or "?")
+            self.events.put(("admin_hint", exe or ""))
 
     def _check_fullscreen(self):
         self._check_app_profile()
@@ -532,111 +561,130 @@ class Engine(threading.Thread):
     def run(self):
         self.post_status()
         while not self._stop.is_set():
-            now = time.monotonic()
-            self._commands()
-
-            if self.pad is None:
-                if now >= self._next_scan:
-                    self._next_scan = now + 1.0
-                    self.pad = find_controller()
-                    if self.pad:
-                        self.prev = self.stable = frozenset()
-                        self.cand, self.cand_n, self.fail_since = None, 0, None
-                        self.link, self.battery = controller_link(), None
-                        self._check_battery(first=True)
-                        self._next_batt = now + 20.0
-                        self.post_status()
-                        self.toast("Controller connected", "on")
-                        self.motors = (-1, -1)   # force the first motor update
-                        self.buzz("connect", "modes")
-                        if self.effective and self.cfg.get("locate_on_resume"):
-                            self.events.put(("locate",))
-                time.sleep(0.05)
-                continue
-
-            r = self.pad.read()
-            if r is None:
-                # wireless/USB hiccups drop a few reads: hold everything as it is for a moment
-                # instead of letting go of buttons (which used to end drags and re-click)
-                if self.fail_since is None:
-                    self.fail_since = now
-                if now - self.fail_since < 0.6:
-                    time.sleep(TICK)
-                    continue
-                self.fail_since = None
-                self.close_radial(False)
-                self.close_keyboard()
-                self.release_all()
-                self.pad = None
-                self.rq, self.listening = [], False
-                self.live = {"ids": frozenset(), "l": (0.0, 0.0), "r": (0.0, 0.0)}
-                self.post_status()
-                self.toast("Controller disconnected", "off")
-                continue
-
-            self.fail_since = None
-            raw, lx, ly, rx, ry = r
-            ids = self._stick_guard(self._debounce(raw), lx, ly, rx, ry)
-            if self.cfg["swap_sticks"]:
-                lx, ly, rx, ry = rx, ry, lx, ly
-            self.live = {"ids": ids, "l": (lx, ly), "r": (rx, ry), "t": self.pad.trig}
-            self._rumble_frame(now)
-
-            if self.listening:
-                new = ids - self.prev
-                if new:
-                    self.listening = False
-                    self.events.put(("captured", sorted(new, key=lambda s: (len(s), s))[0]))
-                    self.buzz("tick", force=True)
-                self.prev = ids
-                if self.effective:
-                    self._move(lx, ly, rx, ry, now)
-                time.sleep(TICK)
-                continue
-
-            if now >= self._next_fs:
-                self._next_fs = now + 0.5
-                self._check_fullscreen()
-            if now >= self._next_batt:
-                self._next_batt = now + 20.0
-                self._check_battery()
-
-            for t, act in [p for p in self.pending if p[0] <= now]:
-                self.pending.remove((t, act))
-                self.run_once(act)
-
-            mapping = get_mapping(self.cfg, self.pad.profile, self.app_profile)
-            if self.kb_open:
-                self._keyboard_frame(ids, lx, ly, rx, ry, mapping, now)
-                self.prev = ids
-                time.sleep(TICK)
-                continue
-            for b in ids - self.prev:
-                act = mapping.get(b, "none")
-                if self.radial:
-                    # while the quick menu is open: click-button confirms, anything else cancels
-                    self.close_radial(act == "left_click")
-                elif act == "toggle":
-                    self.toggle()
-                elif self.effective and act != "none":
-                    self.press(b, act, now)
-            for b in self.prev - ids:
-                self.release(b)
-
-            if self.radial:
-                self.update_radial(lx, ly)
-            elif self.effective:
-                for b, t in list(self.repeat.items()):
-                    if now >= t and b in self.active:
-                        tap(*KEY_ACTIONS[self.active[b]][0])
-                        self.repeat[b] = now + 0.045
-                self._move(lx, ly, rx, ry, now)
-
-            self.prev = ids
-            time.sleep(TICK)
+            try:
+                self._step()
+            except Exception:
+                # never let one bad frame kill the controller: log it, let go of everything, carry on
+                log.exception("engine error")
+                try:
+                    self.release_all()
+                except Exception:
+                    pass
+                time.sleep(0.25)
         self.release_all()
         if self.pad:
             try:
                 self.pad.set_motors(0, 0)
             except Exception:
                 pass
+
+    def _step(self):
+        now = time.monotonic()
+        self._commands()
+
+        if self.pad is None:
+            if now >= self._next_scan:
+                self._next_scan = now + 1.0
+                self.pad = find_controller()
+                if self.pad:
+                    self.prev = self.stable = frozenset()
+                    self.cand, self.cand_n, self.fail_since = None, 0, None
+                    self.link, self.battery = controller_link(), None
+                    self._check_battery(first=True)
+                    self._next_batt = now + 20.0
+                    log.info("controller connected: %s [%s], connection %s, battery %s, vibration %s",
+                             self.pad.kind, self.pad.profile, self.link or "unknown", self.battery or "-",
+                             "yes" if self.pad.can_rumble else "no")
+                    self.post_status()
+                    self.toast("Controller connected", "on")
+                    self.motors = (-1, -1)   # force the first motor update
+                    self.buzz("connect", "modes")
+                    if self.effective and self.cfg.get("locate_on_resume"):
+                        self.events.put(("locate",))
+            time.sleep(0.05)
+            return
+
+        r = self.pad.read()
+        if r is None:
+            # wireless/USB hiccups drop a few reads: hold everything as it is for a moment
+            # instead of letting go of buttons (which used to end drags and re-click)
+            if self.fail_since is None:
+                self.fail_since = now
+            if now - self.fail_since < 0.6:
+                time.sleep(TICK)
+                return
+            self.fail_since = None
+            log.info("controller disconnected")
+            self.close_radial(False)
+            self.close_keyboard()
+            self.release_all()
+            self.pad = None
+            self.rq, self.listening = [], False
+            self.live = {"ids": frozenset(), "l": (0.0, 0.0), "r": (0.0, 0.0)}
+            self.post_status()
+            self.toast("Controller disconnected", "off")
+            return
+
+        if self.fail_since is not None:
+            counters["dropouts ridden out"] += 1
+            log.info("connection dropped for %d ms - held buttons kept", (now - self.fail_since) * 1000)
+            self.fail_since = None
+        raw, lx, ly, rx, ry = r
+        ids = self._stick_guard(self._debounce(raw), lx, ly, rx, ry)
+        if self.cfg["swap_sticks"]:
+            lx, ly, rx, ry = rx, ry, lx, ly
+        self.live = {"ids": ids, "l": (lx, ly), "r": (rx, ry), "t": self.pad.trig}
+        self._rumble_frame(now)
+
+        if self.listening:
+            new = ids - self.prev
+            if new:
+                self.listening = False
+                self.events.put(("captured", sorted(new, key=lambda s: (len(s), s))[0]))
+                self.buzz("tick", force=True)
+            self.prev = ids
+            if self.effective:
+                self._move(lx, ly, rx, ry, now)
+            time.sleep(TICK)
+            return
+
+        if now >= self._next_fs:
+            self._next_fs = now + 0.5
+            self._check_fullscreen()
+        if now >= self._next_batt:
+            self._next_batt = now + 20.0
+            self._check_battery()
+
+        for t, act in [p for p in self.pending if p[0] <= now]:
+            self.pending.remove((t, act))
+            self.run_once(act)
+
+        mapping = get_mapping(self.cfg, self.pad.profile, self.app_profile)
+        if self.kb_open:
+            self._keyboard_frame(ids, lx, ly, rx, ry, mapping, now)
+            self.prev = ids
+            time.sleep(TICK)
+            return
+        for b in ids - self.prev:
+            act = mapping.get(b, "none")
+            if self.radial:
+                # while the quick menu is open: click-button confirms, anything else cancels
+                self.close_radial(act == "left_click")
+            elif act == "toggle":
+                self.toggle()
+            elif self.effective and act != "none":
+                self.press(b, act, now)
+        for b in self.prev - ids:
+            self.release(b)
+
+        if self.radial:
+            self.update_radial(lx, ly)
+        elif self.effective:
+            for b, t in list(self.repeat.items()):
+                if now >= t and b in self.active:
+                    tap(*KEY_ACTIONS[self.active[b]][0])
+                    self.repeat[b] = now + 0.045
+            self._move(lx, ly, rx, ry, now)
+
+        self.prev = ids
+        time.sleep(TICK)

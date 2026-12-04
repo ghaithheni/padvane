@@ -2,7 +2,7 @@
 
 Use a game controller as a mouse and keyboard on Windows: move the cursor, click, scroll, type and switch apps from the couch.
 
-> **Beta (0.9.0).** Everything works day to day, but expect rough edges. An installer is planned before 1.0.
+> **Beta (0.10.0).** Everything works day to day, but expect rough edges. An installer is planned before 1.0.
 
 ## Features
 
@@ -17,6 +17,10 @@ Use a game controller as a mouse and keyboard on Windows: move the cursor, click
 - **Battery and connection status:** shows USB or Bluetooth and the battery level when the controller reports it, and warns you when the battery is low
 - **Backup and sharing:** export and import single profiles, or back up all your settings to a file
 - **Comfort:** dark and light themes, six accent colors, three text sizes, a guided tour, a system tray icon, start with Windows, and auto-pause in fullscreen games
+- **Admin rights (optional):** Windows blocks normal apps from controlling windows that run as administrator (Task Manager, installers). Turn on **Options → Run with admin rights** to control every window; you confirm it once
+- **Steam check:** warns you when Steam is running, because Steam Input can move the mouse at the same time and cause double clicks or a cursor that's too fast
+- **Updates:** checks GitHub for a new version about once a day and installs it when you say so. Your settings and profiles are kept and the previous version is backed up
+- **Diagnostics:** **Options → Copy diagnostics** puts your setup and the app's recent log on the clipboard, ready to paste into a bug report
 
 ## Requirements
 
@@ -62,6 +66,39 @@ Every button can be changed on the **Buttons** tab, and per app on the **Profile
 
 Settings are saved to `config.json` next to the script. Use **Options → Back up settings…** to keep a copy or move it to another PC.
 
+The log file and update backups are in `%LOCALAPPDATA%\ControllerMouse` (**Options → Open log folder**).
+
+## Steam
+
+If Steam is running with Steam Input on for your controller, both Steam and Controller Mouse react to it. In Steam, open **Settings → Controller** and turn off Steam Input for your controller type (or close Steam while using Controller Mouse).
+
+## Project layout
+
+```
+controller_mouse.py      launcher
+cmouse/
+  main.py                start-up, single instance, admin hand-over
+  engine.py              reads the controller and drives the mouse and keyboard
+  pads.py                XInput and DirectInput controllers, vibration
+  win32.py               Windows API bindings
+  config.py              settings and profile files
+  actions.py             the action list and default layouts
+  system.py              start with Windows, admin rights, Steam detection
+  updater.py             update check and install
+  diagnostics.py         log file and diagnostics report
+  tray.py, icons.py      system tray
+  ui/                    the window, floating keyboard, overlays and tour
+tests/                   unit tests
+```
+
+## Running the tests
+
+```
+python -m unittest discover -s tests
+```
+
+The tests also run on every push (GitHub Actions, Windows, Python 3.10 to 3.14).
+
 ## Feedback
 
-This is a beta. Please report bugs and ideas in [Issues](../../issues).
+This is a beta. Please report bugs and ideas in [Issues](../../issues), and include the text from **Options → Copy diagnostics**.
