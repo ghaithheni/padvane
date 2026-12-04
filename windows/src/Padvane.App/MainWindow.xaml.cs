@@ -74,7 +74,29 @@ public partial class MainWindow : Window
         listenTimeout.Tick += (_, _) => EndListen();
         liveTimer.Tick += (_, _) => LiveTick();
         Theme.Changed += () => NativeMethods.DarkTitleBar(new WindowInteropHelper(this).Handle, Theme.Dark);
-        SourceInitialized += (_, _) => NativeMethods.DarkTitleBar(new WindowInteropHelper(this).Handle, Theme.Dark);
+        if (NativeMethods.MicaSupported)
+        {
+            // Windows 11: the app draws into the title bar area over Mica; Windows still draws the caption buttons
+            System.Windows.Shell.WindowChrome.SetWindowChrome(this, new System.Windows.Shell.WindowChrome
+            {
+                CaptionHeight = 46, GlassFrameThickness = new Thickness(-1), ResizeBorderThickness = new Thickness(6),
+                UseAeroCaptionButtons = true, CornerRadius = new CornerRadius(0),
+            });
+        }
+        else
+            PageSurface.Margin = new Thickness(0, 12, 0, 0);   // the normal title bar sits above
+        SourceInitialized += (_, _) =>
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            NativeMethods.DarkTitleBar(hwnd, Theme.Dark);
+            if (NativeMethods.Mica(hwnd) && HwndSource.FromHwnd(hwnd) is { CompositionTarget: { } target })
+            {
+                Background = Brushes.Transparent;   // the rail and title area show the Mica material
+                target.BackgroundColor = Colors.Transparent;
+            }
+        };
+        // a window that draws its own title area hangs past the screen edges when maximised: pull the content in
+        StateChanged += (_, _) => Root.Margin = WindowState == WindowState.Maximized ? SystemParameters.WindowResizeBorderThickness : new Thickness(0);
         IsVisibleChanged += (_, _) => { if (IsVisible) liveTimer.Start(); else liveTimer.Stop(); };
         Closing += (_, e) =>
         {

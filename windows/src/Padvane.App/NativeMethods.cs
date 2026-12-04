@@ -32,6 +32,17 @@ internal static partial class NativeMethods
             PostMessageW(h, 0x8002, 0, 0);
     }
 
+    public static bool MicaSupported => Environment.OSVersion.Version.Build >= 22621;
+
+    /// <summary>Windows 11's Mica material behind the window (22H2 and later). False where it isn't available.</summary>
+    public static bool Mica(nint hwnd)
+    {
+        if (!MicaSupported)
+            return false;
+        int v = 2;   // DWMSBT_MAINWINDOW
+        return DwmSetWindowAttribute(hwnd, 38, ref v, 4) == 0;   // DWMWA_SYSTEMBACKDROP_TYPE
+    }
+
     public static void DarkTitleBar(nint hwnd, bool dark)
     {
         int v = dark ? 1 : 0;

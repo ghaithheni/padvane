@@ -4,7 +4,7 @@
         Title="Padvane (Beta)" Width="1040" Height="780" MinWidth="900" MinHeight="680"
         Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}" FontFamily="{StaticResource UiFont}"
         FontSize="13.5" Icon="Assets/app.ico" WindowStartupLocation="CenterScreen" UseLayoutRounding="True"
-        SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display">
+        SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Ideal">
     <Grid x:Name="Root">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="232" />
@@ -12,11 +12,11 @@
         </Grid.ColumnDefinitions>
 
         <!-- navigation rail: where you are, and the state of your controller -->
-        <DockPanel Margin="12,18,12,14">
-            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="10,0,0,22">
-                <Image Source="Assets/app.ico" Width="26" Height="26" VerticalAlignment="Center" />
-                <TextBlock Text="Padvane" FontSize="20" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Center" />
-                <TextBlock Text="Beta" FontSize="12" Foreground="{DynamicResource Muted}" Margin="8,4,0,0" VerticalAlignment="Center" />
+        <DockPanel Margin="12,0,12,14">
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Height="46" Margin="8,4,0,14">
+                <Image Source="Assets/app.ico" Width="22" Height="22" VerticalAlignment="Center" />
+                <TextBlock Text="Padvane" FontSize="17" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Center" />
+                <TextBlock Text="Beta" FontSize="12" Foreground="{DynamicResource Muted}" Margin="8,2,0,0" VerticalAlignment="Center" />
             </StackPanel>
 
             <Border DockPanel.Dock="Bottom" Background="{DynamicResource Tile}" CornerRadius="12" Padding="14,14,14,14">
@@ -45,8 +45,8 @@
         </DockPanel>
 
         <!-- page -->
-        <Border Grid.Column="1" Background="{DynamicResource Panel}" CornerRadius="14,0,0,0">
-            <DockPanel Margin="40,28,22,0">
+        <Border x:Name="PageSurface" Grid.Column="1" Background="{DynamicResource Panel}" CornerRadius="10,0,0,0" Margin="0,46,0,0">
+            <DockPanel Margin="40,26,22,0">
                 <StackPanel DockPanel.Dock="Top" Margin="0,0,18,0">
                     <TextBlock x:Name="PageTitle" Style="{StaticResource PageTitle}" />
                     <TextBlock x:Name="PageSub" Style="{StaticResource Small}" FontSize="13.5" Margin="0,4,0,0" MaxWidth="640"

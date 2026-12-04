@@ -110,7 +110,7 @@ public sealed class SdlPads : IPadProvider
     }
 
     // SDL doesn't know the connection of XInput pads: then the HID device path tells
-    public string? Link() => started ? current is null ? null : current.Link() ?? fallback.Link() : fallback.Link();
+    public string? Link() => started ? current is null ? null : current.Link() ?? fallback.Link(current.Vendor, current.Product) : fallback.Link();
 
     public string Describe()
     {

@@ -20,7 +20,7 @@
     <Using Include="System.IO" />
     <Resource Include="Assets\app.ico" />
     <Resource Include="Assets\Fonts\*.ttf" />
-    <None Include="Assets\Fonts\Rubik-OFL.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Assets\Fonts\Figtree-OFL.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

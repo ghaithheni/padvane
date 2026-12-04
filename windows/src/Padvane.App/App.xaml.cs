@@ -242,12 +242,35 @@ public partial class App : Application
             WindowStartupLocation = WindowStartupLocation.Manual, Left = -30000, Top = 0, ShowActivated = false, ShowInTaskbar = false,
         };
         window.Show();
+        window.SetResourceReference(System.Windows.Controls.Control.BackgroundProperty, "Bg");   // stands in for Mica off-screen
         Dispatcher.BeginInvoke(async () =>
         {
             foreach (var page in pages)
             {
                 var parts = page.Split(':');
                 Window root = window;
+                if (page.StartsWith("Snap", StringComparison.Ordinal))
+                {
+                    // the real window as Windows draws it (Mica, title area): shown briefly, without taking focus
+                    window.OpenTab(page.Length > 5 ? page[5..] : "Home", null);
+                    window.Left = 60;
+                    window.Top = 60;
+                    window.Topmost = true;
+                    window.Background = System.Windows.Media.Brushes.Transparent;   // the real Mica
+                    await Task.Delay(1500);
+                    NativeMethods.GetWindowRect(new System.Windows.Interop.WindowInteropHelper(window).Handle, out var r);
+                    using (var shot = new System.Drawing.Bitmap(r.Right - r.Left, r.Bottom - r.Top))
+                    {
+                        using (var g = System.Drawing.Graphics.FromImage(shot))
+                            g.CopyFromScreen(r.Left, r.Top, 0, 0, shot.Size);
+                        Directory.CreateDirectory(outDir);
+                        shot.Save(Path.Combine(outDir, page.Replace(':', '_') + ".png"));
+                    }
+                    window.Topmost = false;
+                    window.Left = -30000;
+                    window.SetResourceReference(System.Windows.Controls.Control.BackgroundProperty, "Bg");
+                    continue;
+                }
                 if (page == "Overlay")
                 {
                     var o = new PadOverlay(this) { WindowStartupLocation = WindowStartupLocation.Manual, Left = -30000, Top = 0 };
@@ -270,6 +293,7 @@ public partial class App : Application
                 bmp.Render(root);
                 var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
                 png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+                Directory.CreateDirectory(outDir);
                 using var f = File.Create(Path.Combine(outDir, page.Replace(':', '_').Replace('@', '_') + ".png"));
                 png.Save(f);
             }

@@ -1,8 +1,8 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <!-- Rubik (bundled): its softened corners echo moulded controller buttons. Segoe UI covers any script it lacks. -->
-    <FontFamily x:Key="UiFont">/Padvane;component/Assets/Fonts/#Rubik, Segoe UI Variable Text, Segoe UI</FontFamily>
+    <!-- Figtree (bundled): clear at small sizes and friendly without being playful. Segoe UI covers any script it lacks. -->
+    <FontFamily x:Key="UiFont">/Padvane;component/Assets/Fonts/#Figtree, Segoe UI Variable Text, Segoe UI</FontFamily>
     <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
     <!-- type scale: 12.5 small, 13.5 body, 14.5 row title, 16 group, 26 page title -->
