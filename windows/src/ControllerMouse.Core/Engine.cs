@@ -25,6 +25,8 @@ public sealed class Engine
     public event Action<EngineEvent>? Posted;
     public EngineFeatures Features { get; init; } = EngineFeatures.All;
     public LiveState Live { get; private set; } = LiveState.Empty;
+    /// <summary>Raw controller inputs while the button setup runs, otherwise null.</summary>
+    public RawState? Raw { get; private set; }
 
     IPad? pad;
     bool enabled = true, autoPaused;
@@ -39,7 +41,7 @@ public sealed class Engine
     (int Button, int Selected)? radial;
     readonly List<(double At, string Act)> pending = [];
     string? appProfile, link, battery;
-    bool kbOpen, listening, edgeHit, overLink;
+    bool kbOpen, listening, setup, edgeHit, overLink;
     readonly Dictionary<int, (double At, string Role)> kbRep = [];
     (int X, int Y)? kbDir;
     double kbNavNext;
@@ -91,6 +93,7 @@ public sealed class Engine
     void Run()
     {
         PostStatus();
+        pads.UseMappings(cfg.CustomMappings);
         using var timer = new PreciseTimer();
         while (!stopping)
         {
@@ -110,6 +113,7 @@ public sealed class Engine
         }
         ReleaseAll();
         try { pad?.SetMotors(0, 0); } catch (Exception) { }
+        (pad as IDisposable)?.Dispose();
     }
 
     // ---------------- vibration ----------------
@@ -161,7 +165,8 @@ public sealed class Engine
         var p = pad;
         Post(new StatusEvent(new EngineStatus(
             p is not null, p?.Kind ?? "", p?.Profile, p?.ButtonIds.ToArray() ?? [], enabled, autoPaused, appProfile,
-            p?.CanRumble ?? false, p is null ? null : link, p is null ? null : battery)));
+            p?.CanRumble ?? false, p is null ? null : link, p is null ? null : battery,
+            p?.Style ?? "xbox", p?.Recognized ?? true, p?.Guid, p?.Guid is { } g && cfg.CustomMappings.ContainsKey(g))));
     }
 
     void CheckBattery(bool first = false)
@@ -479,6 +484,27 @@ public sealed class Engine
                     if (kbOpen) CloseKeyboard();
                     else if (pad is not null && Effective) ToggleKeyboard();
                     break;
+                case SetupCommand { On: var on }:
+                    CloseRadial(false);
+                    CloseKeyboard();
+                    ReleaseAll();
+                    listening = false;
+                    setup = on;
+                    if (!on)
+                        Raw = null;
+                    break;
+                case ReloadPadsCommand:
+                    if (pad is not null)
+                        Disconnected(quiet: true);
+                    pads.UseMappings(cfg.CustomMappings);
+                    nextScan = 0;
+                    break;
+                case DetailsCommand:
+                    string text;
+                    try { text = pads.Describe(); }
+                    catch (Exception e) { text = "Couldn't list the controllers: " + e.Message; }
+                    Post(new DetailsEvent(text));
+                    break;
             }
         }
     }
@@ -689,6 +715,13 @@ public sealed class Engine
         RumbleFrame(now);
         RefreshLayout();
 
+        if (setup)   // the button setup reads the raw inputs; the controller does nothing else meanwhile
+        {
+            Raw = pad.ReadRaw();
+            prev = ids;
+            return Tick;
+        }
+
         if (listening)
         {
             ulong fresh = ids & ~prev;
@@ -769,28 +802,35 @@ public sealed class Engine
         battery = null;
         CheckBattery(first: true);
         nextBatt = now + 20.0;
-        Log.Info($"controller connected: {pad!.Kind} [{pad.Profile}], connection {link ?? "unknown"}, " +
+        Log.Info($"controller connected: {pad!.Kind} [{pad.Profile}, {pad.Style}{(pad.Recognized ? "" : ", not recognised")}], connection {link ?? "unknown"}, " +
                  $"battery {battery ?? "-"}, vibration {(pad.CanRumble ? "yes" : "no")}");
         PostStatus();
-        Toast("Controller connected", Tone.On);
+        if (pad.Recognized)
+            Toast("Controller connected", Tone.On);
+        else
+            Post(new ToastEvent("New controller - open the app to set up its buttons", Tone.Info, Important: true));
         rumble.ForceNext();
         Buzz("connect", RumbleCategory.Modes, now: now);
         if (Effective && cfg.LocateOnResume)
             Post(new LocateEvent());
     }
 
-    void Disconnected()
+    void Disconnected(bool quiet = false)
     {
         failSince = null;
-        Log.Info("controller disconnected");
+        Log.Info(quiet ? "controller reconnecting" : "controller disconnected");
         CloseRadial(false);
         CloseKeyboard();
         ReleaseAll();
+        try { pad?.SetMotors(0, 0); } catch (Exception) { }
+        (pad as IDisposable)?.Dispose();
         pad = null;
         rumble.Clear();
         listening = false;
+        Raw = null;
         Live = LiveState.Empty;
         PostStatus();
-        Toast("Controller disconnected", Tone.Off);
+        if (!quiet)
+            Toast("Controller disconnected", Tone.Off);
     }
 }

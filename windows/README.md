@@ -8,8 +8,9 @@ The native Windows version of Controller Mouse, in progress. It will replace the
 | --- | --- |
 | Engine: controller reading (XInput and generic pads), mouse, clicks, scrolling, keys, vibration, stray-click filters, per-app profiles, fullscreen auto-pause, admin-window detection | Done |
 | Main window (movement, buttons, controller, appearance, options), tray icon and menu, notifications, single instance, start with Windows, crash logging | Done |
-| Wider controller support (SDL3: PlayStation, Switch Pro, 8BitDo and more), button setup for unknown controllers, "controller not detected" help | Next |
-| Controller keyboard, quick menu, overlays, profiles editor, updater, diagnostics | Planned |
+| Wide controller support through SDL3 (Xbox, PlayStation, Switch, 8BitDo and thousands more, with their real button names), "press each button" setup for unknown controllers, "controller not detected" help with copyable details | Done |
+| Controller keyboard and quick menu | Next |
+| Overlays, profiles editor, updater, diagnostics | Planned |
 | Installer (Program Files, admin mode, updates) | Last |
 
 Settings are kept in `%LOCALAPPDATA%\ControllerMouse\settings.json`. The first time it runs from inside the project folder, it imports the Python version's `config.json`.
@@ -50,9 +51,10 @@ dotnet test
 
 ```
 src/ControllerMouse.Core/       engine, settings, actions, filters (testable, no UI)
-  Windows/                      XInput / WinMM controllers, SendInput, foreground window checks
+  Windows/                      SDL3 controllers (XInput / WinMM fallback), SendInput, foreground window checks
   Native/                       Windows API declarations
 src/ControllerMouse.App/        the WPF app: window, tray, notifications
 src/ControllerMouse.Preview/    console preview of the engine
 tests/ControllerMouse.Tests/    unit tests (fake controller and desktop)
+lib/SDL3/                       the official SDL3 library and its licence (see lib/SDL3/README.md)
 ```

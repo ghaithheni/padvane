@@ -72,6 +72,7 @@ public static class Actions
                 ["LB"] = "precision", ["RB"] = "boost", ["LT"] = "browser_back", ["RT"] = "browser_forward",
                 ["Back"] = "alt_tab", ["Start"] = "toggle", ["LS"] = "middle_click", ["RS"] = "radial_menu",
                 ["Up"] = "up", ["Down"] = "down", ["Left"] = "left", ["Right"] = "right",
+                ["Misc"] = "screenshot", ["Touchpad"] = "find_cursor",
             },
             ["generic"] = new Dictionary<string, string>
             {
@@ -152,11 +153,39 @@ public static class Actions
         };
 
     // ---- names ----
-    static readonly Dictionary<string, string> XInputLabels = new()
+    /// <summary>Extra buttons some controllers have, in the order they are listed.</summary>
+    public static readonly string[] Extras = ["Guide", "Misc", "Touchpad", "P1", "P2", "P3", "P4"];
+
+    static readonly Dictionary<string, Dictionary<string, string>> StyleLabels = new()
     {
-        ["A"] = "A", ["B"] = "B", ["X"] = "X", ["Y"] = "Y", ["LB"] = "LB  (left bumper)", ["RB"] = "RB  (right bumper)",
-        ["LT"] = "LT  (left trigger)", ["RT"] = "RT  (right trigger)", ["Back"] = "Back / View",
-        ["Start"] = "Start / Menu", ["LS"] = "Left stick press", ["RS"] = "Right stick press",
+        ["xbox"] = new()
+        {
+            ["A"] = "A", ["B"] = "B", ["X"] = "X", ["Y"] = "Y", ["LB"] = "LB  (left bumper)", ["RB"] = "RB  (right bumper)",
+            ["LT"] = "LT  (left trigger)", ["RT"] = "RT  (right trigger)", ["Back"] = "Back / View",
+            ["Start"] = "Start / Menu", ["LS"] = "Left stick press", ["RS"] = "Right stick press",
+            ["Guide"] = "Xbox button", ["Misc"] = "Share button",
+        },
+        ["playstation"] = new()
+        {
+            ["A"] = "✕  Cross", ["B"] = "○  Circle", ["X"] = "□  Square", ["Y"] = "△  Triangle", ["LB"] = "L1", ["RB"] = "R1",
+            ["LT"] = "L2", ["RT"] = "R2", ["Back"] = "Share / Create", ["Start"] = "Options",
+            ["LS"] = "L3  (left stick press)", ["RS"] = "R3  (right stick press)", ["Guide"] = "PS button",
+            ["Misc"] = "Mute button", ["Touchpad"] = "Touchpad press",
+        },
+        ["nintendo"] = new()
+        {
+            // positions: the bottom button of a Nintendo controller is B, the right one is A
+            ["A"] = "B", ["B"] = "A", ["X"] = "Y", ["Y"] = "X", ["LB"] = "L", ["RB"] = "R", ["LT"] = "ZL", ["RT"] = "ZR",
+            ["Back"] = "−  (minus)", ["Start"] = "+  (plus)", ["LS"] = "Left stick press", ["RS"] = "Right stick press",
+            ["Guide"] = "Home button", ["Misc"] = "Capture button",
+        },
+    };
+    static readonly Dictionary<string, string> CommonLabels = new()
+    {
+        ["Guide"] = "Home / guide button", ["Misc"] = "Extra button", ["Touchpad"] = "Touchpad press",
+        ["P1"] = "Back paddle  (right, upper)", ["P2"] = "Back paddle  (right, lower)",
+        ["P3"] = "Back paddle  (left, upper)", ["P4"] = "Back paddle  (left, lower)",
+        ["Up"] = "D-pad up", ["Down"] = "D-pad down", ["Left"] = "D-pad left", ["Right"] = "D-pad right",
     };
     /// <summary>Typical layout of Switch-style generic pads (the live highlight shows the truth).</summary>
     static readonly Dictionary<string, string> GenericHints = new()
@@ -164,22 +193,29 @@ public static class Actions
         ["1"] = "B", ["2"] = "A", ["3"] = "Y", ["4"] = "X", ["5"] = "L", ["6"] = "R", ["7"] = "ZL", ["8"] = "ZR",
         ["9"] = "-", ["10"] = "+", ["11"] = "left stick press", ["12"] = "right stick press", ["13"] = "Home", ["14"] = "Capture",
     };
-    static readonly Dictionary<string, string> DpadLabels = new()
-    {
-        ["Up"] = "D-pad up", ["Down"] = "D-pad down", ["Left"] = "D-pad left", ["Right"] = "D-pad right",
-    };
 
-    public static string ButtonLabel(string profile, string id)
+    public static string ButtonLabel(string profile, string id, string style = "xbox")
     {
-        if (DpadLabels.TryGetValue(id, out var d)) return d;
-        if (profile == "xinput") return XInputLabels.GetValueOrDefault(id, id);
+        if (profile == "xinput")
+        {
+            if (StyleLabels.GetValueOrDefault(style)?.TryGetValue(id, out var l) == true) return l!;
+            if (CommonLabels.TryGetValue(id, out var c)) return c;
+            return StyleLabels["xbox"].GetValueOrDefault(id, id);
+        }
+        if (CommonLabels.TryGetValue(id, out var d)) return d;
         return GenericHints.TryGetValue(id, out var h) ? $"Button {id}  ({h})" : $"Button {id}";
     }
 
-    public static string ShortLabel(string profile, string id)
+    public static string ShortLabel(string profile, string id, string style = "xbox")
     {
-        if (DpadLabels.ContainsKey(id)) return "D-" + id.ToLowerInvariant();
-        if (profile == "xinput") return id;
+        if (id is "Up" or "Down" or "Left" or "Right") return "D-" + id.ToLowerInvariant();
+        if (profile == "xinput")
+        {
+            var l = ButtonLabel(profile, id, style);
+            int cut = l.IndexOf("  ", StringComparison.Ordinal);   // "LB  (left bumper)" -> "LB", "✕  Cross" -> "✕"
+            l = cut > 0 ? l[..cut] : l;
+            return l switch { "Left stick press" => "L-stick", "Right stick press" => "R-stick", _ => l };
+        }
         if (!GenericHints.TryGetValue(id, out var h)) return $"Btn {id}";
         return h switch { "left stick press" => "L-stick", "right stick press" => "R-stick", _ => h };
     }

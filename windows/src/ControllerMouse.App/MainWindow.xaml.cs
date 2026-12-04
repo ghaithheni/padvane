@@ -24,8 +24,8 @@ public partial class MainWindow : Window
 
     // Buttons tab
     readonly Dictionary<string, (Border Row, ComboBox Combo)> rows = [];
-    string? rowsProfile;
-    int rowsCount;
+    string? rowsKey;
+    string rowsProfile = "xinput", style = "xbox";
     Button? listenBtn;
     readonly DispatcherTimer listenTimeout = new() { Interval = TimeSpan.FromSeconds(8) };
     bool listening;
@@ -56,6 +56,7 @@ public partial class MainWindow : Window
 
         app.StatusChanged += OnStatus;
         app.Captured += OnCaptured;
+        app.DetailsReady += OnDetails;
         listenTimeout.Tick += (_, _) => EndListen();
         liveTimer.Tick += (_, _) => LiveTick();
         Theme.Changed += () => NativeMethods.DarkTitleBar(new WindowInteropHelper(this).Handle, Theme.Dark);
@@ -130,7 +131,7 @@ public partial class MainWindow : Window
     {
         bool effective = st.Enabled && !st.AutoPaused;
         var prof = cfg.FindAppProfile(st.AppProfile);
-        string kind = st.Kind + (prof is null ? "" : $"   ·   Profile: {prof.Name}");
+        string kind = st.Kind + (st.Recognized ? "" : "   ·   needs setup") + (prof is null ? "" : $"   ·   Profile: {prof.Name}");
         if (!st.Connected)
         {
             SetPill("●  No controller", "Panel2", "Muted");
@@ -156,11 +157,16 @@ public partial class MainWindow : Window
         UpdateChip(st);
 
         string profile = st.Connected ? st.Profile ?? "xinput" : view.Profile ?? "xinput";
-        if (view.Profile != profile)
-            view.Build(profile);
+        if (st.Connected)
+            style = st.Style;
         var ids = st.Connected ? st.Buttons : DefaultIds(profile);
-        if (profile != rowsProfile || ids.Count != rowsCount)
+        string key = $"{profile}|{style}|{string.Join(",", ids)}";
+        if (key != rowsKey)
+        {
+            view.Build(profile, style, ids);
             BuildRows(profile, ids);
+            rowsKey = key;
+        }
         RefreshTips();
         RefreshControllerPage();
         UpdateInfo();
@@ -185,8 +191,8 @@ public partial class MainWindow : Window
         string? link = st.Connected ? st.Link : null, batt = st.Connected ? st.Battery : null;
         if (batt == "wired")
             (link, batt) = (link ?? "usb", null);
-        ChipLinkIcon.Text = link == "bluetooth" ? "" : "";
-        ChipLink.Text = link == "bluetooth" ? "Bluetooth" : "USB";
+        ChipLinkIcon.Text = link switch { "bluetooth" => "", "wireless" => "", _ => "" };
+        ChipLink.Text = link switch { "bluetooth" => "Bluetooth", "wireless" => "Wireless", _ => "USB" };
         ChipLinkIcon.Visibility = ChipLink.Visibility = link is null ? Visibility.Collapsed : Visibility.Visible;
         if (batt is not null)
         {
@@ -220,10 +226,12 @@ public partial class MainWindow : Window
         if (view.Hovered is { } id)
         {
             var map = cfg.Mapping(profile, st.AppProfile);
-            Info.Text = $"{Actions.ButtonLabel(profile, id)}:  {Actions.Label.GetValueOrDefault(map.GetValueOrDefault(id, "none"), "?")}\nClick to change it.";
+            Info.Text = $"{Actions.ButtonLabel(profile, id, style)}:  {Actions.Label.GetValueOrDefault(map.GetValueOrDefault(id, "none"), "?")}\nClick to change it.";
         }
         else
-            Info.Text = st.Connected
+            Info.Text = st.Connected && !st.Recognized
+                ? "This controller isn't one we know yet. Set it up once on the Controller tab so every button works as labelled."
+                : st.Connected
                 ? "Press a button - or hover over one - to see what it does."
                 : "No controller connected yet. Plug one in with a USB cable or pair it over Bluetooth.";
     }
@@ -242,7 +250,7 @@ public partial class MainWindow : Window
         string[] ids = profile == "xinput" ? ["A", "B", "X", "RS", "Start", "LB", "RB"] : ["2", "1", "4", "13", "10", "5", "6"];
         foreach (var id in ids)
             if (map.GetValueOrDefault(id, "none") is var act && act != "none")
-                lines.Add((Actions.ShortLabel(profile, id), Actions.ShortAction(act)));
+                lines.Add((Actions.ShortLabel(profile, id, style), Actions.ShortAction(act)));
         for (int i = 0; i < lines.Count; i++)
         {
             Tips.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -450,7 +458,6 @@ public partial class MainWindow : Window
     void BuildRows(string profile, IReadOnlyList<string> ids)
     {
         rowsProfile = profile;
-        rowsCount = ids.Count;
         rows.Clear();
         rowsPanel!.Children.Clear();
         var map = cfg.Mapping(profile);
@@ -462,9 +469,9 @@ public partial class MainWindow : Window
             var grid = new Grid();
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(280) });
-            var label = new TextBlock { Text = Actions.ButtonLabel(profile, id), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            var label = new TextBlock { Text = Actions.ButtonLabel(profile, id, style), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
             var combo = new ComboBox { MaxDropDownHeight = 340 };
-            AutomationProps(combo, Actions.ButtonLabel(profile, id));
+            AutomationProps(combo, Actions.ButtonLabel(profile, id, style));
             foreach (var (act, text) in Actions.All)
                 combo.Items.Add(new ComboBoxItem { Content = text, Tag = act });
             string currentAct = map.GetValueOrDefault(id, "none");
@@ -506,11 +513,11 @@ public partial class MainWindow : Window
     void ResetButtons()
     {
         var copy = cfg.Profiles.ToDictionary(kv => kv.Key, kv => new Dictionary<string, string>(kv.Value));
-        copy[rowsProfile ?? "xinput"] = [];
+        copy[rowsProfile] = [];
         cfg.Profiles = copy;
         cfg.Touch();
         app.SaveSoon();
-        BuildRows(rowsProfile ?? "xinput", rows.Keys.ToList());
+        BuildRows(rowsProfile, rows.Keys.ToList());
         RefreshTips();
         app.Notify("Buttons reset to the defaults", Tone.Info, important: true);
     }
@@ -600,36 +607,154 @@ public partial class MainWindow : Window
         controllerInfo.Children.Clear();
         if (st.Connected)
         {
-            string link = st.Link switch { "bluetooth" => "Bluetooth", "usb" => "USB cable", _ => "unknown" };
-            string batt = st.Battery switch { null => "not reported by this controller", "wired" => "powered by the cable", var b => b };
-            Note(controllerInfo, $"{st.Kind}\nConnection: {link}\nBattery: {batt}");
-            rumbleNote!.Text = st.Rumble ? "" : "This controller can't vibrate through Windows' generic controller support.";
+            string link = st.Link switch { "bluetooth" => "Bluetooth", "wireless" => "wireless", "usb" => "USB cable", _ => "unknown" };
+            string batt = st.Battery switch { null => "not reported by this controller", "wired" => "plugged in", var b => b };
+            string layout = !st.Recognized ? "not set up yet" : st.Custom ? "set up by you" : st.Style switch
+            {
+                "playstation" => "recognised (PlayStation buttons)",
+                "nintendo" => "recognised (Nintendo buttons)",
+                _ => "recognised",
+            };
+            Note(controllerInfo, $"{st.Kind}\nConnection: {link}\nBattery: {batt}\nButtons: {layout}");
+            if (!st.Recognized && st.Guid is not null)
+            {
+                var card = Card(controllerInfo, "AccentBg");
+                card.Children.Add(new TextBlock { Text = "New controller - let's set it up", Style = (Style)FindResource("H"), Margin = new Thickness(0, 0, 0, 4) });
+                card.Children.Add(new TextBlock
+                {
+                    Text = "We don't know this model's layout yet, so its buttons may be mixed up. Press each button once when asked - it takes about a minute and is remembered for this controller.",
+                    Style = (Style)FindResource("Small"), Margin = new Thickness(0, 0, 0, 10),
+                });
+                card.Children.Add(Row(Btn("Set up buttons", OpenSetup, primary: true)));
+            }
+            var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 6) };
+            if (st.Recognized && st.Guid is not null)
+            {
+                var again = Btn("Set up buttons again", OpenSetup);
+                again.ToolTip = "If a button does something different from what's printed on it";
+                bar.Children.Add(again);
+            }
+            if (st.Custom)
+                bar.Children.Add(Btn("Undo my setup", ResetSetup));
+            bar.Children.Add(Btn("Copy controller details", () => RequestDetails(report: false)));
+            controllerInfo.Children.Add(bar);
+            rumbleNote!.Text = st.Rumble ? "" : "This controller can't vibrate, or Windows doesn't let apps make it vibrate.";
             rumbleNote.Visibility = st.Rumble ? Visibility.Collapsed : Visibility.Visible;
         }
         else
         {
             rumbleNote!.Visibility = Visibility.Collapsed;
-            var help = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 0, 0, 4) };
-            help.SetResourceReference(Border.BackgroundProperty, "Panel2");
-            var hp = new StackPanel();
+            var hp = Card(controllerInfo, "Panel2");
             hp.Children.Add(new TextBlock { Text = "Controller not detected?", Style = (Style)FindResource("H"), Margin = new Thickness(0, 0, 0, 6) });
-            foreach (var tip in new[]
-                     {
-                         "Plug it in with a data USB cable (some cables only charge), or pair it in Windows Settings > Bluetooth & devices.",
-                         "Make sure it's switched on: many controllers turn off by themselves after a few minutes.",
-                         "Close Steam, DS4Windows or other controller tools for a moment - some hide the controller from other apps.",
-                         "Check that Windows sees it: press Win+R, type joy.cpl and press Enter.",
-                         "Some controllers have a mode switch (X / D, or Xbox / PC / Switch). Try the Xbox or X mode.",
-                     })
+            var tips = new List<string>
+            {
+                "Plug it in with a data USB cable (some cables only charge), or pair it in Windows Settings > Bluetooth & devices.",
+                "Make sure it's switched on: many controllers turn off by themselves after a few minutes.",
+                "Some controllers have a mode switch (X / D, or Xbox / PC / Switch). Try the X, Xbox or PC mode.",
+                "Check that Windows sees it in Windows game controllers (button below).",
+            };
+            if (System.Diagnostics.Process.GetProcessesByName("steam").Length > 0)
+                tips.Insert(0, "Steam is running: its controller support can hide controllers from other apps. Quit Steam for a moment and try again.");
+            else
+                tips.Add("Close DS4Windows, reWASD or other controller tools for a moment - some hide the controller from other apps.");
+            foreach (var tip in tips)
                 hp.Children.Add(new TextBlock { Text = "•  " + tip, Style = (Style)FindResource("Small"), Margin = new Thickness(0, 2, 0, 2) });
+            var bar = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+            foreach (var b in new[]
+                     {
+                         Btn("Bluetooth settings", () => OpenUrl("ms-settings:bluetooth")),
+                         Btn("Windows game controllers", () => OpenUrl("joy.cpl")),
+                     })
+            {
+                b.Margin = new Thickness(0, 0, 8, 6);
+                bar.Children.Add(b);
+            }
+            hp.Children.Add(bar);
             hp.Children.Add(new TextBlock
             {
-                Text = "Still nothing? Tell us which controller you have (Options > Report a problem) so we can add support for it.",
-                Style = (Style)FindResource("Small"), Margin = new Thickness(0, 8, 0, 0),
+                Text = "Still nothing? Send us the details of what your PC sees, and we'll add support for your controller.",
+                Style = (Style)FindResource("Small"), Margin = new Thickness(0, 8, 0, 8),
             });
-            help.Child = hp;
-            controllerInfo.Children.Add(help);
+            hp.Children.Add(Row(Btn("Report this controller", () => RequestDetails(report: true)), Btn("Copy details", () => RequestDetails(report: false))));
         }
+    }
+
+    StackPanel Card(Panel parent, string background)
+    {
+        var border = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 0, 0, 8) };
+        border.SetResourceReference(Border.BackgroundProperty, background);
+        var inner = new StackPanel();
+        border.Child = inner;
+        parent.Children.Add(border);
+        return inner;
+    }
+
+    static StackPanel Row(params UIElement[] items)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var i in items)
+            row.Children.Add(i);
+        return row;
+    }
+
+    SetupWindow? setupWindow;
+
+    void OpenSetup()
+    {
+        if (setupWindow is { IsVisible: true })
+        {
+            setupWindow.Activate();
+            return;
+        }
+        if (app.Status is not { Connected: true, Guid: not null } st)
+        {
+            app.Notify("Connect a controller first", Tone.Off, important: true);
+            return;
+        }
+        EndListen();
+        setupWindow = new SetupWindow(app, st) { Owner = this };
+        setupWindow.Show();
+    }
+
+    void ResetSetup()
+    {
+        if (app.Status.Guid is not { } guid)
+            return;
+        cfg.CustomMappings = cfg.CustomMappings.Where(kv => kv.Key != guid).ToDictionary();
+        cfg.Touch();
+        app.SaveSoon();
+        app.Engine.Send(new ReloadPadsCommand());
+        app.Notify("Your button setup was removed", Tone.Info, important: true);
+    }
+
+    bool? detailsReport;
+
+    void RequestDetails(bool report)
+    {
+        detailsReport = report;
+        app.Engine.Send(new DetailsCommand());
+    }
+
+    void OnDetails(string devices)
+    {
+        if (detailsReport is not { } report)
+            return;
+        detailsReport = null;
+        var st = app.Status;
+        string text = $"Controller Mouse {App.DisplayVersion}, Windows {Environment.OSVersion.Version}, {(Environment.Is64BitProcess ? "64" : "32")}-bit\n" +
+                      (st.Connected ? $"Connected: {st.Kind} ({(st.Recognized ? "recognised" : "not recognised")}, {st.Style})\n" : "Connected: none\n") +
+                      devices;
+        try { Clipboard.SetText(text); }
+        catch (System.Runtime.InteropServices.ExternalException) { }
+        if (report)
+        {
+            string title = Uri.EscapeDataString(st.Connected ? $"Controller support: {st.Kind}" : "Controller not detected");
+            string body = Uri.EscapeDataString("Which controller is it (brand and model)?\n\nWhat happens?\n\n```\n" + text + "\n```\n");
+            OpenUrl($"{App.IssuesUrl}/new?title={title}&body={body}");
+            app.Notify("Details copied too, in case the page doesn't fill them in", Tone.Info, important: true);
+        }
+        else
+            app.Notify("Controller details copied - paste them into your message", Tone.Info, important: true);
     }
 
     // ---- Appearance
@@ -680,7 +805,7 @@ public partial class MainWindow : Window
         Section(p, "Help");
         Note(p, "Something not working? The log has the details of what happened - attach it when you report a problem.");
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
-        bar.Children.Add(Btn("Report a problem", () => OpenUrl("https://github.com/ghaithheni/controller-mouse/issues/new")));
+        bar.Children.Add(Btn("Report a problem", () => OpenUrl(App.IssuesUrl + "/new")));
         bar.Children.Add(Btn("Open log folder", () => App.OpenFolder(Paths.DataDir)));
         p.Children.Add(bar);
         var bottom = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 22, 0, 0) };
@@ -715,7 +840,7 @@ public partial class MainWindow : Window
         app.OnAccentChanged();
         ApplyScale();
         app.SaveSoon();
-        rowsProfile = null;
+        rowsKey = null;
         BuildPages();
         ShowTab(current);
         OnStatus(app.Status);

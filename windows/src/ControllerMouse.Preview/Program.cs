@@ -27,7 +27,7 @@ Log.Setup(Paths.LogFile);
 var settings = SettingsStore.Load(Paths.ConfigFile, Paths.LegacyConfigs());
 Log.Info("preview started");
 
-var engine = new Engine(settings, new WindowsDesktop(), new WindowsPads()) { Features = EngineFeatures.None };
+var engine = new Engine(settings, new WindowsDesktop(), new SdlPads()) { Features = EngineFeatures.None };
 engine.Posted += ev =>
 {
     string? line = ev switch

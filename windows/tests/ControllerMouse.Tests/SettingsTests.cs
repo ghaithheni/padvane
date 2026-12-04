@@ -16,7 +16,7 @@ public class SettingsTests
     }
 
     [Fact]
-    public void KeysMatchThePythonVersion()
+    public void KeysMatchThePythonVersionPlusOurOwn()
     {
         string[] python =
         [
@@ -28,7 +28,22 @@ public class SettingsTests
             "overlay_autohide", "start_with_windows", "admin_mode", "steam_warning", "auto_update_check",
             "last_update_check", "skip_version", "app_profiles", "profiles",
         ];
-        Assert.Equal(python.Order(), SettingsStore.Keys.Order());
+        string[] windowsOnly = ["custom_mappings"];
+        Assert.Equal(python.Concat(windowsOnly).Order(), SettingsStore.Keys.Order());
+    }
+
+    [Fact]
+    public void BadButtonSetupsAreDropped()
+    {
+        const string guid = "0300fa675e0400008e02000010017801";
+        var maps = new System.Text.Json.Nodes.JsonObject
+        {
+            [guid] = $"{guid},Pad,a:b0,platform:Windows,",
+            ["short"] = "x",
+            [new string('0', 32)] = "other,a:b0",
+        };
+        var s = SettingsStore.Merge(new System.Text.Json.Nodes.JsonObject { ["custom_mappings"] = maps });
+        Assert.Equal([guid], s.CustomMappings.Keys);
     }
 
     [Fact]

@@ -15,6 +15,8 @@ internal sealed class ControllerView : Canvas
     readonly Dictionary<string, Element> elements = [];
     readonly HashSet<string> lit = [];
     public string? Profile { get; private set; }
+    public string PadStyle { get; private set; } = "xbox";
+    string? highlighted;
     public string? Hovered { get; private set; }
     public event Action? HoverChanged;
     public event Action<string>? ButtonClicked;
@@ -26,21 +28,29 @@ internal sealed class ControllerView : Canvas
         ClipToBounds = false;
     }
 
-    public void Build(string profile)
+    /// <summary>Draws the controller. <paramref name="ids"/> adds the extra buttons it has (home, share, touchpad).</summary>
+    public void Build(string profile, string style = "xbox", IReadOnlyCollection<string>? ids = null)
     {
         Children.Clear();
         elements.Clear();
         lit.Clear();
+        highlighted = null;
         Profile = profile;
+        PadStyle = style;
         bool xinput = profile == "xinput";
+        bool Has(string id) => ids?.Contains(id) == true;
+        bool touchpad = xinput && Has("Touchpad");
         var emap = xinput
-            ? new Dictionary<string, string> { ["A"] = "A", ["B"] = "B", ["X"] = "X", ["Y"] = "Y", ["L"] = "LB", ["R"] = "RB", ["ZL"] = "LT", ["ZR"] = "RT", ["minus"] = "Back", ["plus"] = "Start", ["LS"] = "LS", ["RS"] = "RS" }
+            ? new Dictionary<string, string> { ["A"] = "A", ["B"] = "B", ["X"] = "X", ["Y"] = "Y", ["L"] = "LB", ["R"] = "RB", ["ZL"] = "LT", ["ZR"] = "RT", ["minus"] = "Back", ["plus"] = "Start", ["LS"] = "LS", ["RS"] = "RS", ["home"] = "Guide", ["capture"] = "Misc", ["touchpad"] = "Touchpad" }
             : new Dictionary<string, string> { ["B"] = "1", ["A"] = "2", ["Y"] = "3", ["X"] = "4", ["L"] = "5", ["R"] = "6", ["ZL"] = "7", ["ZR"] = "8", ["minus"] = "9", ["plus"] = "10", ["LS"] = "11", ["RS"] = "12", ["home"] = "13", ["capture"] = "14" };
         foreach (var d in new[] { "Up", "Down", "Left", "Right" })
             emap[d] = d;
-        var names = xinput
-            ? new Dictionary<string, string> { ["L"] = "LB", ["R"] = "RB", ["ZL"] = "LT", ["ZR"] = "RT", ["minus"] = "Back", ["plus"] = "Start" }
-            : new Dictionary<string, string> { ["L"] = "L", ["R"] = "R", ["ZL"] = "ZL", ["ZR"] = "ZR", ["minus"] = "−", ["plus"] = "+" };
+        var names = (xinput ? style : "nintendo") switch
+        {
+            "playstation" => new Dictionary<string, string> { ["L"] = "L1", ["R"] = "R1", ["ZL"] = "L2", ["ZR"] = "R2", ["minus"] = "Share", ["plus"] = "Opt" },
+            "nintendo" => new Dictionary<string, string> { ["L"] = "L", ["R"] = "R", ["ZL"] = "ZL", ["ZR"] = "ZR", ["minus"] = "−", ["plus"] = "+" },
+            _ => new Dictionary<string, string> { ["L"] = "LB", ["R"] = "RB", ["ZL"] = "LT", ["ZR"] = "RT", ["minus"] = "Back", ["plus"] = "Start" },
+        };
 
         foreach (var (el, (x1, y1, x2, y2)) in new Dictionary<string, (double, double, double, double)>
                  { ["ZL"] = (44, 6, 100, 22), ["ZR"] = (200, 6, 256, 22), ["L"] = (46, 24, 112, 42), ["R"] = (188, 24, 254, 42) })
@@ -79,25 +89,67 @@ internal sealed class ControllerView : Canvas
         var face = xinput
             ? new Dictionary<string, (double, double)> { ["Y"] = top, ["B"] = right, ["A"] = bottom, ["X"] = left }
             : new Dictionary<string, (double, double)> { ["X"] = top, ["A"] = right, ["B"] = bottom, ["Y"] = left };
+        // what is printed on the face buttons (ours are named by position: A = bottom)
+        var faceText = !xinput ? null : style switch
+        {
+            "playstation" => new Dictionary<string, string> { ["A"] = "✕", ["B"] = "○", ["X"] = "□", ["Y"] = "△" },
+            "nintendo" => new Dictionary<string, string> { ["A"] = "B", ["B"] = "A", ["X"] = "Y", ["Y"] = "X" },
+            _ => null,
+        };
         foreach (var (el, (cx, cy)) in face)
         {
             var shape = new Ellipse { Width = 18, Height = 18 };
             Place(shape, cx - 9, cy - 9);
-            Add(el, emap.GetValueOrDefault(el), shape, Label(el, cx, cy, 10));
+            Add(el, emap.GetValueOrDefault(el), shape, Label(faceText?.GetValueOrDefault(el) ?? el, cx, cy, 10));
         }
 
-        foreach (var (el, (bx1, y1, bx2, y2)) in new Dictionary<string, (double, double, double, double)>
-                 { ["minus"] = (120, 60, 140, 72), ["plus"] = (160, 60, 180, 72) })
+        var small = touchpad
+            ? new Dictionary<string, (double, double, double, double)> { ["minus"] = (96, 50, 118, 62), ["plus"] = (182, 50, 204, 62) }
+            : new Dictionary<string, (double, double, double, double)> { ["minus"] = (120, 60, 140, 72), ["plus"] = (160, 60, 180, 72) };
+        foreach (var (el, (bx1, y1, bx2, y2)) in small)
         {
-            double x1 = xinput ? bx1 - 8 : bx1, x2 = xinput ? bx2 + 8 : bx2;
-            Add(el, emap.GetValueOrDefault(el), Box(x1, y1, x2, y2, 6), Label(names[el], (x1 + x2) / 2, (y1 + y2) / 2, xinput ? 7.5 : 10));
+            double x1 = xinput && !touchpad ? bx1 - 8 : bx1, x2 = xinput && !touchpad ? bx2 + 8 : bx2;
+            bool symbol = names[el].Length == 1;
+            Add(el, emap.GetValueOrDefault(el), Box(x1, y1, x2, y2, 6), Label(names[el], (x1 + x2) / 2, (y1 + y2) / 2, symbol ? 10 : touchpad ? 6.5 : 7.5));
         }
-        if (!xinput)
+        if (xinput)
+        {
+            if (touchpad)
+                Add("touchpad", "Touchpad", Box(124, 44, 176, 78, 6), null);
+            if (Has("Guide"))
+            {
+                var home = new Ellipse { Width = 16, Height = 16 };
+                Place(home, 142, touchpad ? 86 : 82);
+                Add("home", "Guide", home, null);
+            }
+            if (Has("Misc"))
+                Add("capture", "Misc", Box(144, touchpad ? 106 : 102, 156, touchpad ? 112 : 108, 2), null);
+        }
+        else
         {
             Add("capture", emap["capture"], Box(123, 84, 135, 96, 1.5), null);
             var home = new Ellipse { Width = 14, Height = 14 };
             Place(home, 165, 83);
             Add("home", emap["home"], home, null);
+        }
+    }
+
+    /// <summary>Marks one button (or stick, for "LX".."RY") for the button setup.</summary>
+    public void Highlight(string? id)
+    {
+        id = id switch { "LX" or "LY" => "LS", "RX" or "RY" => "RS", _ => id };
+        if (highlighted is not null && elements.TryGetValue(highlighted, out var old))
+        {
+            old.Shape.StrokeThickness = 1;
+            old.Shape.SetResourceReference(Shape.StrokeProperty, old.Center is null ? "Border" : "Muted");
+            old.Shape.SetResourceReference(Shape.FillProperty, "Panel2");
+        }
+        highlighted = elements.FirstOrDefault(e => e.Value.Id == id).Key;
+        if (highlighted is not null && elements.TryGetValue(highlighted, out var e))
+        {
+            e.Shape.StrokeThickness = 2.5;
+            e.Shape.SetResourceReference(Shape.StrokeProperty, "Accent");
+            e.Shape.SetResourceReference(Shape.FillProperty, "AccentBg");
         }
     }
 

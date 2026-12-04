@@ -20,13 +20,29 @@ public interface IPad
     /// <summary>"wired", "empty", "low", "medium", "full", or null when the controller doesn't say.</summary>
     string? Battery();
     void SetMotors(double heavy, double light);
+
+    /// <summary>Which names the buttons carry: "xbox", "playstation", "nintendo" or "generic".</summary>
+    string Style => "xbox";
+    /// <summary>False for a controller we don't know the layout of: the app offers to set it up.</summary>
+    bool Recognized => true;
+    /// <summary>The controller model's id, used to save a button setup for it.</summary>
+    string? Guid => null;
+    /// <summary>Raw buttons, axes and hats, for the button setup.</summary>
+    RawState? ReadRaw() => null;
 }
+
+/// <summary>A controller's raw inputs, before any layout is applied (axes -32768..32767, hats as SDL bits).</summary>
+public sealed record RawState(bool[] Buttons, short[] Axes, byte[] Hats);
 
 public interface IPadProvider
 {
     IPad? Find();
-    /// <summary>"usb", "bluetooth" or null.</summary>
+    /// <summary>"usb", "bluetooth", "wireless" or null.</summary>
     string? Link();
+    /// <summary>Button setups made in the app (model id -> SDL mapping), applied from the next <see cref="Find"/>.</summary>
+    void UseMappings(IReadOnlyDictionary<string, string> mappings) { }
+    /// <summary>Every controller Windows and SDL can see, for a bug report.</summary>
+    string Describe() => "";
 }
 
 public readonly record struct ForegroundInfo(nint Hwnd, int Pid, string Exe, bool Fullscreen);
@@ -59,10 +75,12 @@ public sealed record CapturedEvent(string Button) : EngineEvent;
 /// <summary>Quick menu: open (X, Y, Items), sel (Selected), close.</summary>
 public sealed record RadialEvent(string Action, int X = 0, int Y = 0, IReadOnlyList<string>? Items = null, int Selected = -1) : EngineEvent;
 public sealed record AdminHintEvent(string Exe) : EngineEvent;
+public sealed record DetailsEvent(string Text) : EngineEvent;
 
 public sealed record EngineStatus(
     bool Connected, string Kind, string? Profile, IReadOnlyList<string> Buttons, bool Enabled, bool AutoPaused,
-    string? AppProfile, bool Rumble, string? Link, string? Battery);
+    string? AppProfile, bool Rumble, string? Link, string? Battery,
+    string Style = "xbox", bool Recognized = true, string? Guid = null, bool Custom = false);
 
 // ---- window -> engine ----
 public abstract record EngineCommand;
@@ -72,6 +90,12 @@ public sealed record ListenCommand(bool On) : EngineCommand;
 public sealed record ToggleCommand : EngineCommand;
 public sealed record KeyboardCloseCommand : EngineCommand;
 public sealed record KeyboardToggleCommand : EngineCommand;
+/// <summary>Button setup: the engine stops acting on the controller and publishes <see cref="Engine.Raw"/>.</summary>
+public sealed record SetupCommand(bool On) : EngineCommand;
+/// <summary>Button setups changed: reconnect the controller with them.</summary>
+public sealed record ReloadPadsCommand : EngineCommand;
+/// <summary>Collect controller details for a bug report (answered with a <see cref="DetailsEvent"/>).</summary>
+public sealed record DetailsCommand : EngineCommand;
 
 /// <summary>What the host can show. A host without a window (the preview) turns the keyboard and quick menu off.</summary>
 [Flags]

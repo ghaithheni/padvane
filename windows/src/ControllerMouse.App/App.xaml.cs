@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Threading;
@@ -31,6 +31,8 @@ public partial class App : Application
     public EngineStatus Status { get; private set; } = new(false, "", null, [], true, false, null, false, null, null);
     public event Action<EngineStatus>? StatusChanged;
     public event Action<string>? Captured;
+    public event Action<string>? DetailsReady;
+    public const string IssuesUrl = "https://github.com/ghaithheni/controller-mouse/issues";
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -59,7 +61,7 @@ public partial class App : Application
         Theme.Apply(Cfg);
         saveTimer.Tick += (_, _) => SaveNow();
 
-        Engine = new Engine(Cfg, new WindowsDesktop(), new WindowsPads()) { Features = EngineFeatures.None };
+        Engine = new Engine(Cfg, new WindowsDesktop(), new SdlPads()) { Features = EngineFeatures.None };
         Engine.Posted += ev => Dispatcher.BeginInvoke(() => Handle(ev));
 
         toast = new Toast();
@@ -163,6 +165,9 @@ public partial class App : Application
                 break;
             case CapturedEvent c:
                 Captured?.Invoke(c.Button);
+                break;
+            case DetailsEvent d:
+                DetailsReady?.Invoke(d.Text);
                 break;
         }
     }

@@ -64,6 +64,8 @@ public sealed class Settings
     public string SkipVersion { get; set; } = "";
     public List<AppProfile> AppProfiles { get; set; } = [];
     public Dictionary<string, Dictionary<string, string>> Profiles { get; set; } = EmptyButtons();
+    /// <summary>Button setups made in the app: controller model id -> SDL mapping.</summary>
+    public Dictionary<string, string> CustomMappings { get; set; } = [];
 
     /// <summary>Bumped whenever buttons, profiles or the quick menu change (the engine rebuilds its layout).</summary>
     [JsonIgnore] public int Version { get; private set; }
@@ -136,6 +138,9 @@ public static class SettingsStore
                 catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException) { }
             }
         }
+        s.CustomMappings = s.CustomMappings
+            .Where(kv => kv.Key.Length == 32 && kv.Value.StartsWith(kv.Key + ",", StringComparison.Ordinal) && kv.Value.Length < 4000)
+            .ToDictionary();
         if (s.RadialItems is not { Count: 8 } || s.RadialItems.Any(i => !Actions.IsKnown(i)))
             s.RadialItems = [.. Actions.DefaultRadial];
         if (!s.KbV1)   // one-time upgrade: the controller keyboard replaces Windows' on-screen keyboard
