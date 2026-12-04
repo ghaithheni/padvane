@@ -34,11 +34,16 @@ internal static partial class NativeMethods
         DwmSetWindowAttribute(hwnd, 20, ref v, 4);   // DWMWA_USE_IMMERSIVE_DARK_MODE
     }
 
-    /// <summary>Click-through, never takes focus, not in Alt+Tab.</summary>
-    public static void MakeOverlay(nint hwnd)
+    [LibraryImport("user32.dll")] public static partial int GetCursorPos(out Point pt);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Point { public int X, Y; }
+
+    /// <summary>Never takes focus and isn't in Alt+Tab; click-through unless it must be clicked (the keyboard).</summary>
+    public static void MakeOverlay(nint hwnd, bool clickThrough = true)
     {
         const int GWL_EXSTYLE = -20, WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000;
-        SetWindowLongW(hwnd, GWL_EXSTYLE, GetWindowLongW(hwnd, GWL_EXSTYLE) | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+        SetWindowLongW(hwnd, GWL_EXSTYLE, GetWindowLongW(hwnd, GWL_EXSTYLE) | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | (clickThrough ? WS_EX_TRANSPARENT : 0));
     }
 }
 

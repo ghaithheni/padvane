@@ -9,8 +9,8 @@ The native Windows version of Controller Mouse, in progress. It will replace the
 | Engine: controller reading (XInput and generic pads), mouse, clicks, scrolling, keys, vibration, stray-click filters, per-app profiles, fullscreen auto-pause, admin-window detection | Done |
 | Main window (movement, buttons, controller, appearance, options), tray icon and menu, notifications, single instance, start with Windows, crash logging | Done |
 | Wide controller support through SDL3 (Xbox, PlayStation, Switch, 8BitDo and thousands more, with their real button names), "press each button" setup for unknown controllers, "controller not detected" help with copyable details | Done |
-| Controller keyboard and quick menu | Next |
-| Overlays, profiles editor, updater, diagnostics | Planned |
+| Controller keyboard (accents, shortcuts, drag to move), quick menu, find-cursor ring, precision crosshair | Done |
+| Quick menu and profiles editors, controller overlay, admin mode, Steam warning, updater, first-run tour | Next |
 | Installer (Program Files, admin mode, updates) | Last |
 
 Settings are kept in `%LOCALAPPDATA%\ControllerMouse\settings.json`. The first time it runs from inside the project folder, it imports the Python version's `config.json`.

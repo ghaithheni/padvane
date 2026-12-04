@@ -25,6 +25,11 @@ public partial class App : Application
     Tray? tray;
     Toast? toast;
     MainWindow? window;
+    readonly WindowsDesktop desktop = new();
+    QuickMenu? quickMenu;
+    ControllerKeyboard? keyboard;
+    CursorRing? ring;
+    Crosshair? crosshair;
 
     public Settings Cfg { get; private set; } = null!;
     public Engine Engine { get; private set; } = null!;
@@ -61,15 +66,29 @@ public partial class App : Application
         Theme.Apply(Cfg);
         saveTimer.Tick += (_, _) => SaveNow();
 
-        Engine = new Engine(Cfg, new WindowsDesktop(), new SdlPads()) { Features = EngineFeatures.None };
+        Engine = new Engine(Cfg, desktop, new SdlPads()) { Features = EngineFeatures.All };
         Engine.Posted += ev => Dispatcher.BeginInvoke(() => Handle(ev));
 
         toast = new Toast();
+        quickMenu = new QuickMenu();
+        keyboard = new ControllerKeyboard(this, desktop);
+        ring = new CursorRing();
+        crosshair = new Crosshair();
         tray = new Tray(this);
         window = new MainWindow(this);
         Engine.Start();
         Log.Info($"start {Version}, Windows {Environment.OSVersion.Version}, admin rights: {(Environment.IsPrivilegedProcess ? "yes" : "no")}");
 
+#if DEBUG
+        if (e.Args.Contains("--show-overlays"))   // development only: shows the overlays for a look at them
+            Dispatcher.BeginInvoke(() =>
+            {
+                keyboard.ShowKeyboard();
+                keyboard.Move(0, 0);
+                quickMenu.Open(500, 420, Cfg.RadialItems);
+                quickMenu.Select(2);
+            }, DispatcherPriority.ApplicationIdle);
+#endif
         bool hidden = e.Args.Contains("--minimized") || Cfg.StartMinimized;
         if (hidden)
             Dispatcher.BeginInvoke(() => Notify("Controller Mouse is running in the tray", Tone.Info), DispatcherPriority.ApplicationIdle);
@@ -166,8 +185,50 @@ public partial class App : Application
             case CapturedEvent c:
                 Captured?.Invoke(c.Button);
                 break;
+            case RadialEvent r:
+                if (r.Action == "open") quickMenu?.Open(r.X, r.Y, r.Items ?? []);
+                else if (r.Action == "sel") quickMenu?.Select(r.Selected);
+                else quickMenu?.Dismiss();
+                break;
+            case KeyboardEvent k:
+                OnKeyboard(k);
+                break;
+            case LocateEvent:
+                ring?.Play();
+                break;
+            case PrecisionEvent p:
+                crosshair?.Set(p.On && Cfg.Crosshair);
+                break;
             case DetailsEvent d:
                 DetailsReady?.Invoke(d.Text);
+                break;
+        }
+    }
+
+    void OnKeyboard(KeyboardEvent k)
+    {
+        if (keyboard is null)
+            return;
+        if (k.Action == "open")
+        {
+            keyboard.ShowKeyboard();
+            return;
+        }
+        if (k.Action == "close")
+        {
+            keyboard.Dismiss();
+            return;
+        }
+        if (!keyboard.IsOpen)
+            return;
+        switch (k.Action)
+        {
+            case "move": keyboard.Move(k.Dx, k.Dy); break;
+            case "press_down": keyboard.PressDown(); break;
+            case "press_up": keyboard.PressUp(); break;
+            case "press_repeat": keyboard.PressRepeat(); break;
+            default:
+                keyboard.Do(k.Action switch { "backspace" => "back", "caret_left" => "left", "caret_right" => "right", var a => a });
                 break;
         }
     }

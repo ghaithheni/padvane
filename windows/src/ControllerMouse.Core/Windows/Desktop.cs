@@ -63,6 +63,24 @@ public sealed class WindowsDesktop : IDesktop
         Send(batch);
     }
 
+    /// <summary>Types any characters, whatever the keyboard layout (one atomic batch).</summary>
+    public void TypeText(string text)
+    {
+        var batch = new INPUT[text.Length * 2];
+        for (int i = 0; i < text.Length; i++)
+        {
+            batch[i * 2] = Unicode(text[i], false);
+            batch[i * 2 + 1] = Unicode(text[i], true);
+        }
+        Send(batch);
+    }
+
+    static INPUT Unicode(char c, bool up) => new()
+    {
+        type = 1,
+        u = new InputUnion { ki = new KEYBDINPUT { wScan = c, dwFlags = 0x0004u | (up ? 0x0002u : 0) } },   // KEYEVENTF_UNICODE
+    };
+
     public (int X, int Y) CursorPos()
     {
         User32.GetCursorPos(out var p);
