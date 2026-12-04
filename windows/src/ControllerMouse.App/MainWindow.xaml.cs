@@ -1,0 +1,724 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using ControllerMouse.Core;
+
+namespace ControllerMouse.App;
+
+public partial class MainWindow : Window
+{
+    static readonly string[] TabNames = ["Movement", "Buttons", "Controller", "Appearance", "Options"];
+
+    readonly App app;
+    readonly Settings cfg;
+    readonly ControllerView view = new();
+    readonly DispatcherTimer liveTimer = new() { Interval = TimeSpan.FromMilliseconds(33) };
+    readonly Dictionary<string, RadioButton> tabs = [];
+    readonly Dictionary<string, FrameworkElement> pages = [];
+    string current = "Movement";
+
+    // Buttons tab
+    readonly Dictionary<string, (Border Row, ComboBox Combo)> rows = [];
+    string? rowsProfile;
+    int rowsCount;
+    Button? listenBtn;
+    readonly DispatcherTimer listenTimeout = new() { Interval = TimeSpan.FromSeconds(8) };
+    bool listening;
+
+    public MainWindow(App app)
+    {
+        this.app = app;
+        cfg = app.Cfg;
+        InitializeComponent();
+        ApplyScale();
+        RestoreGeometry();
+
+        ViewHost.Content = view;
+        view.HoverChanged += UpdateInfo;
+        view.ButtonClicked += id => { ShowTab("Buttons"); FocusRow(id, open: true); };
+        PauseBtn.Click += (_, _) => app.Engine.Send(new ToggleCommand());
+
+        foreach (var name in TabNames)
+        {
+            var tab = new RadioButton { Content = name, Style = (Style)FindResource("Tab"), GroupName = "tabs" };
+            tab.Checked += (_, _) => ShowTab(name);
+            TabBar.Children.Add(tab);
+            tabs[name] = tab;
+        }
+        BuildPages();
+        ShowTab(current);
+        OnStatus(app.Status);
+
+        app.StatusChanged += OnStatus;
+        app.Captured += OnCaptured;
+        listenTimeout.Tick += (_, _) => EndListen();
+        liveTimer.Tick += (_, _) => LiveTick();
+        Theme.Changed += () => NativeMethods.DarkTitleBar(new WindowInteropHelper(this).Handle, Theme.Dark);
+        SourceInitialized += (_, _) => NativeMethods.DarkTitleBar(new WindowInteropHelper(this).Handle, Theme.Dark);
+        IsVisibleChanged += (_, _) => { if (IsVisible) liveTimer.Start(); else liveTimer.Stop(); };
+        Closing += (_, e) =>
+        {
+            e.Cancel = true;   // closing the window keeps the app running in the tray
+            Remember();
+            Hide();
+            EndListen();
+            if (!cfg.TrayHintShown)
+            {
+                cfg.TrayHintShown = true;
+                app.SaveSoon();
+                app.Notify("Still running - find it in the system tray", Tone.Info, important: true);
+            }
+        };
+    }
+
+    // ---------------- window ----------------
+    public void ShowFront()
+    {
+        if (!IsVisible)
+            Show();
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
+        Activate();
+        Topmost = true;
+        Topmost = false;
+        Focus();
+    }
+
+    void ApplyScale()
+    {
+        double s = Math.Clamp(cfg.UiScale, 1.0, 1.5);
+        Root.LayoutTransform = s == 1.0 ? Transform.Identity : new ScaleTransform(s, s);
+        MinWidth = 880 * s;
+        MinHeight = 680 * s;
+        if (Width < MinWidth) Width = MinWidth;
+        if (Height < MinHeight) Height = MinHeight;
+    }
+
+    void RestoreGeometry()
+    {
+        // "WxH+X+Y", only used when it still fits on the current screens
+        var parts = cfg.Geometry?.Split('+');
+        if (parts is not { Length: 3 } || parts[0].Split('x') is not { Length: 2 } size)
+            return;
+        if (!double.TryParse(size[0], out var w) || !double.TryParse(size[1], out var h) ||
+            !double.TryParse(parts[1], out var x) || !double.TryParse(parts[2], out var y))
+            return;
+        if (x < SystemParameters.VirtualScreenLeft - 50 || y < SystemParameters.VirtualScreenTop - 10 ||
+            x > SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - 100 ||
+            y > SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - 100)
+            return;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        (Left, Top, Width, Height) = (x, y, Math.Max(w, MinWidth), Math.Max(h, MinHeight));
+    }
+
+    public void Remember()
+    {
+        if (WindowState == WindowState.Normal && IsVisible)
+        {
+            cfg.Geometry = $"{Width:0}x{Height:0}+{Left:0}+{Top:0}";
+            app.SaveSoon();
+        }
+    }
+
+    // ---------------- status ----------------
+    void OnStatus(EngineStatus st)
+    {
+        bool effective = st.Enabled && !st.AutoPaused;
+        var prof = cfg.FindAppProfile(st.AppProfile);
+        string kind = st.Kind + (prof is null ? "" : $"   ·   Profile: {prof.Name}");
+        if (!st.Connected)
+        {
+            SetPill("●  No controller", "Panel2", "Muted");
+            Sub.Text = "Plug in a controller - it's picked up automatically";
+        }
+        else if (st.AutoPaused)
+        {
+            SetPill("●  Paused  ·  fullscreen app", "WarnBg", "Warn");
+            Sub.Text = kind;
+        }
+        else if (st.Enabled)
+        {
+            SetPill("●  Active", "AccentBg", "Accent");
+            Sub.Text = kind;
+        }
+        else
+        {
+            SetPill("●  Paused", "WarnBg", "Warn");
+            Sub.Text = kind;
+        }
+        PauseBtn.Content = effective ? "Pause" : "Resume";
+        PauseBtn.IsEnabled = st.Connected;
+        UpdateChip(st);
+
+        string profile = st.Connected ? st.Profile ?? "xinput" : view.Profile ?? "xinput";
+        if (view.Profile != profile)
+            view.Build(profile);
+        var ids = st.Connected ? st.Buttons : DefaultIds(profile);
+        if (profile != rowsProfile || ids.Count != rowsCount)
+            BuildRows(profile, ids);
+        RefreshTips();
+        RefreshControllerPage();
+        UpdateInfo();
+        if (!st.Connected)
+            EndListen();
+    }
+
+    static IReadOnlyList<string> DefaultIds(string profile) =>
+        profile == "xinput"
+            ? ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Back", "Start", "LS", "RS", "Up", "Down", "Left", "Right"]
+            : [.. Enumerable.Range(1, 14).Select(i => i.ToString()), "Up", "Down", "Left", "Right"];
+
+    void SetPill(string text, string bg, string fg)
+    {
+        PillText.Text = text;
+        Pill.SetResourceReference(Border.BackgroundProperty, bg);
+        PillText.SetResourceReference(TextBlock.ForegroundProperty, fg);
+    }
+
+    void UpdateChip(EngineStatus st)
+    {
+        string? link = st.Connected ? st.Link : null, batt = st.Connected ? st.Battery : null;
+        if (batt == "wired")
+            (link, batt) = (link ?? "usb", null);
+        ChipLinkIcon.Text = link == "bluetooth" ? "" : "";
+        ChipLink.Text = link == "bluetooth" ? "Bluetooth" : "USB";
+        ChipLinkIcon.Visibility = ChipLink.Visibility = link is null ? Visibility.Collapsed : Visibility.Visible;
+        if (batt is not null)
+        {
+            ChipBattIcon.Text = batt switch { "full" => "", "medium" => "", "low" => "", _ => "" };
+            ChipBatt.Text = char.ToUpper(batt[0]) + batt[1..];
+            string col = batt == "empty" ? "Danger" : batt == "low" ? "Warn" : "Text";
+            ChipBatt.SetResourceReference(TextBlock.ForegroundProperty, col);
+            ChipBattIcon.SetResourceReference(TextBlock.ForegroundProperty, batt is "low" or "empty" ? col : "Muted");
+            ChipBattIcon.Margin = new Thickness(link is null ? 0 : 14, 0, 0, 0);
+        }
+        ChipBattIcon.Visibility = ChipBatt.Visibility = batt is null ? Visibility.Collapsed : Visibility.Visible;
+        Chip.Visibility = link is null && batt is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    void LiveTick()
+    {
+        if (WindowState == WindowState.Minimized)
+            return;
+        var live = app.Engine.Live;
+        var st = app.Status;
+        view.Refresh(live, st.Enabled && !st.AutoPaused, cfg.Deadzone / 100.0, cfg.SwapSticks);
+        if (current == "Buttons")
+            foreach (var (id, (row, _)) in rows)
+                row.SetResourceReference(Border.BackgroundProperty, live.Pressed(id) ? "AccentBg" : "Panel");
+    }
+
+    void UpdateInfo()
+    {
+        var st = app.Status;
+        string profile = view.Profile ?? "xinput";
+        if (view.Hovered is { } id)
+        {
+            var map = cfg.Mapping(profile, st.AppProfile);
+            Info.Text = $"{Actions.ButtonLabel(profile, id)}:  {Actions.Label.GetValueOrDefault(map.GetValueOrDefault(id, "none"), "?")}\nClick to change it.";
+        }
+        else
+            Info.Text = st.Connected
+                ? "Press a button - or hover over one - to see what it does."
+                : "No controller connected yet. Plug one in with a USB cable or pair it over Bluetooth.";
+    }
+
+    void RefreshTips()
+    {
+        Tips.Children.Clear();
+        Tips.RowDefinitions.Clear();
+        string profile = view.Profile ?? "xinput";
+        var map = cfg.Mapping(profile, app.Status.AppProfile);
+        var lines = new List<(string, string)>
+        {
+            ("Left stick", cfg.SwapSticks ? "Scroll" : "Move cursor"),
+            ("Right stick", cfg.SwapSticks ? "Move cursor" : "Scroll"),
+        };
+        string[] ids = profile == "xinput" ? ["A", "B", "X", "RS", "Start", "LB", "RB"] : ["2", "1", "4", "13", "10", "5", "6"];
+        foreach (var id in ids)
+            if (map.GetValueOrDefault(id, "none") is var act && act != "none")
+                lines.Add((Actions.ShortLabel(profile, id), Actions.ShortAction(act)));
+        for (int i = 0; i < lines.Count; i++)
+        {
+            Tips.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var k = new TextBlock { Text = lines[i].Item1, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 3, 0, 3) };
+            k.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+            var v = new TextBlock { Text = lines[i].Item2, Margin = new Thickness(0, 3, 0, 3), TextTrimming = TextTrimming.CharacterEllipsis };
+            Grid.SetRow(k, i);
+            Grid.SetRow(v, i);
+            Grid.SetColumn(v, 1);
+            Tips.Children.Add(k);
+            Tips.Children.Add(v);
+        }
+    }
+
+    // ---------------- pages ----------------
+    void ShowTab(string name)
+    {
+        current = name;
+        if (tabs[name].IsChecked != true)
+            tabs[name].IsChecked = true;
+        Page.Content = pages[name];
+        if (name != "Buttons")
+            EndListen();
+        if (name == "Controller")
+            RefreshControllerPage();
+    }
+
+    void BuildPages()
+    {
+        pages["Movement"] = BuildMovement();
+        pages["Buttons"] = BuildButtons();
+        pages["Controller"] = BuildController();
+        pages["Appearance"] = BuildAppearance();
+        pages["Options"] = BuildOptions();
+    }
+
+    static ScrollViewer Scroll(out StackPanel panel)
+    {
+        panel = new StackPanel { Margin = new Thickness(0, 0, 12, 8) };
+        return new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
+    }
+
+    TextBlock Section(Panel p, string text)
+    {
+        var t = new TextBlock { Text = text.ToUpperInvariant(), Style = (Style)FindResource("Section") };
+        p.Children.Add(t);
+        return t;
+    }
+
+    TextBlock Note(Panel p, string text, Thickness? margin = null)
+    {
+        var t = new TextBlock { Text = text, Style = (Style)FindResource("Small"), Margin = margin ?? new Thickness(0, 0, 0, 6) };
+        p.Children.Add(t);
+        return t;
+    }
+
+    Button Btn(string text, Action click, bool primary = false)
+    {
+        var b = new Button { Content = text, Style = (Style)FindResource(primary ? "PrimaryBtn" : "Btn"), Margin = new Thickness(0, 0, 8, 0) };
+        b.Click += (_, _) => click();
+        return b;
+    }
+
+    void SliderRow(Panel p, string title, double min, double max, double step, Func<double> get, Action<double> set,
+                   Func<double, string> fmt, string hint)
+    {
+        var box = new StackPanel { Margin = new Thickness(0, 4, 0, 10) };
+        var head = new DockPanel();
+        var val = new TextBlock { FontWeight = FontWeights.SemiBold, Text = fmt(get()) };
+        val.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+        DockPanel.SetDock(val, Dock.Right);
+        head.Children.Add(val);
+        head.Children.Add(new TextBlock { Text = title, Style = (Style)FindResource("H") });
+        var slider = new Slider
+        {
+            Minimum = min, Maximum = max, Value = get(), TickFrequency = step, IsSnapToTickEnabled = true,
+            SmallChange = step, LargeChange = step * 2, Margin = new Thickness(0, 4, 0, 2),
+        };
+        AutomationProps(slider, title);
+        slider.ValueChanged += (_, e) =>
+        {
+            set(Math.Round(e.NewValue, 2));
+            val.Text = fmt(e.NewValue);
+            app.SaveSoon();
+        };
+        box.Children.Add(head);
+        box.Children.Add(slider);
+        box.Children.Add(new TextBlock { Text = hint, Style = (Style)FindResource("Small") });
+        p.Children.Add(box);
+    }
+
+    ToggleButton SwitchRow(Panel p, string title, string? desc, Func<bool> get, Action<bool> set)
+    {
+        var row = new DockPanel { Margin = new Thickness(0, 6, 0, 6) };
+        var sw = new ToggleButton { Style = (Style)FindResource("Switch"), IsChecked = get(), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
+        AutomationProps(sw, title);
+        sw.Click += (_, _) =>
+        {
+            try
+            {
+                set(sw.IsChecked == true);
+                app.SaveSoon();
+            }
+            catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+            {
+                sw.IsChecked = !sw.IsChecked;
+                app.Notify($"Couldn't change that setting: {e.Message}", Tone.Off, important: true);
+            }
+        };
+        DockPanel.SetDock(sw, Dock.Right);
+        row.Children.Add(sw);
+        var text = new StackPanel();
+        text.Children.Add(new TextBlock { Text = title, Style = (Style)FindResource("H") });
+        if (desc is not null)
+            text.Children.Add(new TextBlock { Text = desc, Style = (Style)FindResource("Small"), Margin = new Thickness(0, 2, 0, 0) });
+        row.Children.Add(text);
+        row.MouseLeftButtonUp += (_, e) =>
+        {
+            if (e.OriginalSource is DependencyObject d && !IsInside(d, sw))
+            {
+                sw.IsChecked = !sw.IsChecked;
+                sw.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            }
+        };
+        p.Children.Add(row);
+        return sw;
+    }
+
+    static bool IsInside(DependencyObject d, DependencyObject parent)
+    {
+        for (var x = d; x is not null; x = VisualTreeHelper.GetParent(x))
+            if (x == parent)
+                return true;
+        return false;
+    }
+
+    void Segmented(Panel p, string title, (string Label, string Value)[] options, Func<string> get, Action<string> set)
+    {
+        p.Children.Add(new TextBlock { Text = title, Style = (Style)FindResource("H"), Margin = new Thickness(0, 4, 0, 6) });
+        var border = new Border { CornerRadius = new CornerRadius(7), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 12) };
+        border.SetResourceReference(Border.BackgroundProperty, "Panel2");
+        var bar = new StackPanel { Orientation = Orientation.Horizontal };
+        string group = "seg_" + title;
+        foreach (var (label, value) in options)
+        {
+            var rb = new RadioButton { Content = label, GroupName = group, Style = (Style)FindResource("Segment"), IsChecked = get() == value };
+            rb.Checked += (_, _) => { if (get() != value) { set(value); app.SaveSoon(); } };
+            bar.Children.Add(rb);
+        }
+        border.Child = bar;
+        p.Children.Add(border);
+    }
+
+    static void AutomationProps(FrameworkElement e, string name) =>
+        System.Windows.Automation.AutomationProperties.SetName(e, name);
+
+    // ---- Movement
+    FrameworkElement BuildMovement()
+    {
+        var sv = Scroll(out var p);
+        string Pct(double v) => $"{v:0}%";
+        SliderRow(p, "Cursor speed", 4, 50, 1, () => cfg.Speed, v => cfg.Speed = (int)v, v => $"{v:0}",
+                  "How fast the cursor moves with the stick pushed all the way.");
+        SliderRow(p, "Precision speed  (hold)", 10, 80, 5, () => cfg.Precision, v => cfg.Precision = (int)v, Pct,
+                  "Cursor speed while the precision button is held, for small targets.");
+        SliderRow(p, "Boost speed  (hold)", 120, 400, 10, () => cfg.Boost, v => cfg.Boost = (int)v, Pct,
+                  "Cursor speed while the boost button is held, to cross big screens.");
+        SliderRow(p, "Fine control near center", 1.0, 3.5, 0.1, () => cfg.Curve, v => cfg.Curve = v, v => $"{v:0.0}",
+                  "Higher = gentle tilts move the cursor more slowly and precisely.");
+        SliderRow(p, "Stick deadzone", 5, 40, 1, () => cfg.Deadzone, v => cfg.Deadzone = (int)v, Pct,
+                  "Raise this if the cursor drifts on its own.");
+        SliderRow(p, "Scroll speed", 1, 30, 1, () => cfg.Scroll, v => cfg.Scroll = (int)v, v => $"{v:0}",
+                  "How fast the right stick scrolls pages.");
+        Section(p, "Feel");
+        SwitchRow(p, "Sticky links & buttons", "The cursor slows down over things you can click. Push the stick fully to fly past.",
+                  () => cfg.Magnet, v => cfg.Magnet = v);
+        SwitchRow(p, "Momentum scrolling", "Pages glide to a stop after you let go of the stick, like on a phone.",
+                  () => cfg.Momentum, v => cfg.Momentum = v);
+        SwitchRow(p, "Speed up on long pushes", "Holding the stick fully over gradually speeds the cursor up.",
+                  () => cfg.Accel, v => cfg.Accel = v);
+        SwitchRow(p, "Invert scroll direction", null, () => cfg.InvertScroll, v => cfg.InvertScroll = v);
+        SwitchRow(p, "Swap sticks", "Right stick moves the cursor, left stick scrolls.",
+                  () => cfg.SwapSticks, v => { cfg.SwapSticks = v; RefreshTips(); });
+        return sv;
+    }
+
+    // ---- Buttons
+    StackPanel? rowsPanel;
+
+    FrameworkElement BuildButtons()
+    {
+        var sv = Scroll(out var p);
+        Note(p, "Choose what each button does. Tip: press \"Press a button\", then press any button on your controller to jump to it.",
+             new Thickness(0, 6, 0, 10));
+        var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
+        listenBtn = Btn("Press a button to change it", ToggleListen, primary: true);
+        bar.Children.Add(listenBtn);
+        bar.Children.Add(Btn("Reset to defaults", ResetButtons));
+        p.Children.Add(bar);
+        rowsPanel = new StackPanel();
+        p.Children.Add(rowsPanel);
+        return sv;
+    }
+
+    void BuildRows(string profile, IReadOnlyList<string> ids)
+    {
+        rowsProfile = profile;
+        rowsCount = ids.Count;
+        rows.Clear();
+        rowsPanel!.Children.Clear();
+        var map = cfg.Mapping(profile);
+        var defaults = Actions.DefaultMappings.GetValueOrDefault(profile);
+        foreach (var id in ids)
+        {
+            var row = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 5, 6, 5), Margin = new Thickness(0, 1, 0, 1) };
+            row.SetResourceReference(Border.BackgroundProperty, "Panel");
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(280) });
+            var label = new TextBlock { Text = Actions.ButtonLabel(profile, id), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            var combo = new ComboBox { MaxDropDownHeight = 340 };
+            AutomationProps(combo, Actions.ButtonLabel(profile, id));
+            foreach (var (act, text) in Actions.All)
+                combo.Items.Add(new ComboBoxItem { Content = text, Tag = act });
+            string currentAct = map.GetValueOrDefault(id, "none");
+            combo.SelectedIndex = Array.FindIndex(Actions.All, a => a.Id == currentAct);
+            combo.PreviewMouseWheel += (_, e) =>
+            {
+                // the wheel scrolls the page, it must never change a mapping
+                if (!combo.IsDropDownOpen)
+                {
+                    e.Handled = true;
+                    rowsPanel.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta) { RoutedEvent = MouseWheelEvent });
+                }
+            };
+            combo.SelectionChanged += (_, _) =>
+            {
+                if (combo.SelectedItem is not ComboBoxItem { Tag: string act })
+                    return;
+                var copy = cfg.Profiles.ToDictionary(kv => kv.Key, kv => new Dictionary<string, string>(kv.Value));
+                if (!copy.ContainsKey(profile))
+                    copy[profile] = [];
+                if (defaults?.GetValueOrDefault(id) == act)
+                    copy[profile].Remove(id);
+                else
+                    copy[profile][id] = act;
+                cfg.Profiles = copy;
+                cfg.Touch();
+                app.SaveSoon();
+                RefreshTips();
+            };
+            Grid.SetColumn(combo, 1);
+            grid.Children.Add(label);
+            grid.Children.Add(combo);
+            row.Child = grid;
+            rowsPanel.Children.Add(row);
+            rows[id] = (row, combo);
+        }
+    }
+
+    void ResetButtons()
+    {
+        var copy = cfg.Profiles.ToDictionary(kv => kv.Key, kv => new Dictionary<string, string>(kv.Value));
+        copy[rowsProfile ?? "xinput"] = [];
+        cfg.Profiles = copy;
+        cfg.Touch();
+        app.SaveSoon();
+        BuildRows(rowsProfile ?? "xinput", rows.Keys.ToList());
+        RefreshTips();
+        app.Notify("Buttons reset to the defaults", Tone.Info, important: true);
+    }
+
+    void ToggleListen()
+    {
+        if (listening)
+        {
+            EndListen();
+            return;
+        }
+        if (!app.Status.Connected)
+        {
+            app.Notify("Connect a controller first", Tone.Off, important: true);
+            return;
+        }
+        listening = true;
+        listenBtn!.Content = "Press any controller button…  (click to cancel)";
+        app.Engine.Send(new ListenCommand(true));
+        listenTimeout.Start();
+    }
+
+    void EndListen()
+    {
+        listenTimeout.Stop();
+        if (!listening)
+            return;
+        listening = false;
+        listenBtn!.Content = "Press a button to change it";
+        app.Engine.Send(new ListenCommand(false));
+    }
+
+    void OnCaptured(string id)
+    {
+        if (!listening)
+            return;
+        listening = false;
+        listenTimeout.Stop();
+        listenBtn!.Content = "Press a button to change it";
+        FocusRow(id, open: true);
+    }
+
+    void FocusRow(string id, bool open)
+    {
+        if (!rows.TryGetValue(id, out var r))
+            return;
+        r.Row.BringIntoView();
+        Dispatcher.BeginInvoke(() =>
+        {
+            r.Combo.Focus();
+            if (open)
+                r.Combo.IsDropDownOpen = true;
+        }, DispatcherPriority.Background);
+    }
+
+    // ---- Controller
+    StackPanel? controllerInfo;
+    TextBlock? rumbleNote;
+
+    FrameworkElement BuildController()
+    {
+        var sv = Scroll(out var p);
+        Section(p, "Connected controller");
+        controllerInfo = new StackPanel();
+        p.Children.Add(controllerInfo);
+
+        Section(p, "Vibration");
+        rumbleNote = Note(p, "");
+        SwitchRow(p, "Vibration", "Short buzzes confirm what you do.", () => cfg.Rumble, v => cfg.Rumble = v);
+        SliderRow(p, "Strength", 10, 100, 5, () => cfg.RumbleStrength, v => cfg.RumbleStrength = (int)v, v => $"{v:0}%",
+                  "How strong every vibration is.");
+        SwitchRow(p, "Clicks", "A tap when you click.", () => cfg.RumbleClicks, v => cfg.RumbleClicks = v);
+        SwitchRow(p, "Menus and keyboard", "Ticks while moving through the quick menu and the keyboard.", () => cfg.RumbleNav, v => cfg.RumbleNav = v);
+        SwitchRow(p, "Screen edges and links", "A bump at the edge of the screen and a tick over links.", () => cfg.RumbleEdges, v => cfg.RumbleEdges = v);
+        SwitchRow(p, "Status changes", "Patterns for pause, resume, connect and profile switches.", () => cfg.RumbleModes, v => cfg.RumbleModes = v);
+        var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+        bar.Children.Add(Btn("Test vibration", () => app.Engine.Send(new BuzzCommand("test"))));
+        p.Children.Add(bar);
+        return sv;
+    }
+
+    void RefreshControllerPage()
+    {
+        if (controllerInfo is null)
+            return;
+        var st = app.Status;
+        controllerInfo.Children.Clear();
+        if (st.Connected)
+        {
+            string link = st.Link switch { "bluetooth" => "Bluetooth", "usb" => "USB cable", _ => "unknown" };
+            string batt = st.Battery switch { null => "not reported by this controller", "wired" => "powered by the cable", var b => b };
+            Note(controllerInfo, $"{st.Kind}\nConnection: {link}\nBattery: {batt}");
+            rumbleNote!.Text = st.Rumble ? "" : "This controller can't vibrate through Windows' generic controller support.";
+            rumbleNote.Visibility = st.Rumble ? Visibility.Collapsed : Visibility.Visible;
+        }
+        else
+        {
+            rumbleNote!.Visibility = Visibility.Collapsed;
+            var help = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 0, 0, 4) };
+            help.SetResourceReference(Border.BackgroundProperty, "Panel2");
+            var hp = new StackPanel();
+            hp.Children.Add(new TextBlock { Text = "Controller not detected?", Style = (Style)FindResource("H"), Margin = new Thickness(0, 0, 0, 6) });
+            foreach (var tip in new[]
+                     {
+                         "Plug it in with a data USB cable (some cables only charge), or pair it in Windows Settings > Bluetooth & devices.",
+                         "Make sure it's switched on: many controllers turn off by themselves after a few minutes.",
+                         "Close Steam, DS4Windows or other controller tools for a moment - some hide the controller from other apps.",
+                         "Check that Windows sees it: press Win+R, type joy.cpl and press Enter.",
+                         "Some controllers have a mode switch (X / D, or Xbox / PC / Switch). Try the Xbox or X mode.",
+                     })
+                hp.Children.Add(new TextBlock { Text = "•  " + tip, Style = (Style)FindResource("Small"), Margin = new Thickness(0, 2, 0, 2) });
+            hp.Children.Add(new TextBlock
+            {
+                Text = "Still nothing? Tell us which controller you have (Options > Report a problem) so we can add support for it.",
+                Style = (Style)FindResource("Small"), Margin = new Thickness(0, 8, 0, 0),
+            });
+            help.Child = hp;
+            controllerInfo.Children.Add(help);
+        }
+    }
+
+    // ---- Appearance
+    FrameworkElement BuildAppearance()
+    {
+        var sv = Scroll(out var p);
+        Segmented(p, "Theme", [("Dark", "dark"), ("Light", "light")], () => cfg.Theme, v => { cfg.Theme = v; Theme.Apply(cfg); });
+        p.Children.Add(new TextBlock { Text = "Accent colour", Style = (Style)FindResource("H"), Margin = new Thickness(0, 4, 0, 8) });
+        var swatches = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
+        foreach (var (name, dark, light) in Theme.Accents)
+        {
+            var dot = new Ellipse { Width = 26, Height = 26, Fill = new SolidColorBrush(Theme.Parse(dark)), StrokeThickness = 3, Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 10, 0), ToolTip = char.ToUpper(name[0]) + name[1..] };
+            void Mark() => dot.Stroke = cfg.Accent == name ? Theme.B("Text") : Brushes.Transparent;
+            Mark();
+            Theme.Changed += Mark;
+            dot.MouseLeftButtonUp += (_, _) =>
+            {
+                cfg.Accent = name;
+                Theme.Apply(cfg);
+                app.OnAccentChanged();
+                app.SaveSoon();
+            };
+            swatches.Children.Add(dot);
+        }
+        p.Children.Add(swatches);
+        Segmented(p, "Text size", Theme.Sizes.Select(s => (s.Label, s.Scale.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture))).ToArray(),
+                  () => cfg.UiScale.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture),
+                  v => { cfg.UiScale = double.Parse(v, System.Globalization.CultureInfo.InvariantCulture); ApplyScale(); });
+        return sv;
+    }
+
+    // ---- Options
+    FrameworkElement BuildOptions()
+    {
+        var sv = Scroll(out var p);
+        Section(p, "Feedback");
+        SwitchRow(p, "On-screen notifications", "A small pop-up when you pause, resume, switch profile or plug the controller in.",
+                  () => cfg.Notifications, v => cfg.Notifications = v);
+        Section(p, "Gaming");
+        SwitchRow(p, "Auto-pause in fullscreen games",
+                  "Mouse mode turns off while a fullscreen app is focused and comes back when you leave it. Press your pause button to override it for that window.",
+                  () => cfg.AutoPauseFullscreen, v => cfg.AutoPauseFullscreen = v);
+        Section(p, "Startup");
+        SwitchRow(p, "Start with Windows", "Launch automatically (in the tray) when you sign in.",
+                  () => Startup.Enabled, v => { Startup.Set(v); cfg.StartWithWindows = v; });
+        SwitchRow(p, "Start hidden in the tray", "Don't open this window when the app starts.",
+                  () => cfg.StartMinimized, v => cfg.StartMinimized = v);
+        Section(p, "Help");
+        Note(p, "Something not working? The log has the details of what happened - attach it when you report a problem.");
+        var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+        bar.Children.Add(Btn("Report a problem", () => OpenUrl("https://github.com/ghaithheni/controller-mouse/issues/new")));
+        bar.Children.Add(Btn("Open log folder", () => App.OpenFolder(Paths.DataDir)));
+        p.Children.Add(bar);
+        var bottom = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 22, 0, 0) };
+        bottom.Children.Add(Btn("Reset all settings", ResetAll));
+        p.Children.Add(bottom);
+        p.Children.Add(new TextBlock { Text = $"Controller Mouse {App.DisplayVersion}", Style = (Style)FindResource("Small"), Margin = new Thickness(0, 16, 0, 0) });
+        return sv;
+    }
+
+    static void OpenUrl(string url)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true })?.Dispose(); }
+        catch (System.ComponentModel.Win32Exception) { }
+    }
+
+    void ResetAll()
+    {
+        if (MessageBox.Show(this, "Reset every setting to its default? Your per-app profiles are kept.", "Reset all settings",
+                            MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
+            return;
+        var fresh = SettingsStore.Merge(null);
+        foreach (var prop in typeof(Settings).GetProperties().Where(pr => pr.CanWrite && pr.GetSetMethod() is not null))
+        {
+            if (prop.Name is nameof(Settings.TrayHintShown) or nameof(Settings.Onboarded) or nameof(Settings.Geometry)
+                or nameof(Settings.AppProfiles) or nameof(Settings.KbV1) or nameof(Settings.StartWithWindows)
+                or nameof(Settings.AdminMode) or nameof(Settings.LastUpdateCheck) or nameof(Settings.SkipVersion))
+                continue;
+            prop.SetValue(cfg, prop.GetValue(fresh));
+        }
+        cfg.Touch();
+        Theme.Apply(cfg);
+        app.OnAccentChanged();
+        ApplyScale();
+        app.SaveSoon();
+        rowsProfile = null;
+        BuildPages();
+        ShowTab(current);
+        OnStatus(app.Status);
+        app.Notify("All settings reset (profiles kept)", Tone.Info, important: true);
+    }
+}

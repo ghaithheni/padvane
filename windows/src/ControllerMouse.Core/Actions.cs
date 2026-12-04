@@ -151,6 +151,46 @@ public static class Actions
             ["mute"] = ([0xAD], false),
         };
 
+    // ---- names ----
+    static readonly Dictionary<string, string> XInputLabels = new()
+    {
+        ["A"] = "A", ["B"] = "B", ["X"] = "X", ["Y"] = "Y", ["LB"] = "LB  (left bumper)", ["RB"] = "RB  (right bumper)",
+        ["LT"] = "LT  (left trigger)", ["RT"] = "RT  (right trigger)", ["Back"] = "Back / View",
+        ["Start"] = "Start / Menu", ["LS"] = "Left stick press", ["RS"] = "Right stick press",
+    };
+    /// <summary>Typical layout of Switch-style generic pads (the live highlight shows the truth).</summary>
+    static readonly Dictionary<string, string> GenericHints = new()
+    {
+        ["1"] = "B", ["2"] = "A", ["3"] = "Y", ["4"] = "X", ["5"] = "L", ["6"] = "R", ["7"] = "ZL", ["8"] = "ZR",
+        ["9"] = "-", ["10"] = "+", ["11"] = "left stick press", ["12"] = "right stick press", ["13"] = "Home", ["14"] = "Capture",
+    };
+    static readonly Dictionary<string, string> DpadLabels = new()
+    {
+        ["Up"] = "D-pad up", ["Down"] = "D-pad down", ["Left"] = "D-pad left", ["Right"] = "D-pad right",
+    };
+
+    public static string ButtonLabel(string profile, string id)
+    {
+        if (DpadLabels.TryGetValue(id, out var d)) return d;
+        if (profile == "xinput") return XInputLabels.GetValueOrDefault(id, id);
+        return GenericHints.TryGetValue(id, out var h) ? $"Button {id}  ({h})" : $"Button {id}";
+    }
+
+    public static string ShortLabel(string profile, string id)
+    {
+        if (DpadLabels.ContainsKey(id)) return "D-" + id.ToLowerInvariant();
+        if (profile == "xinput") return id;
+        if (!GenericHints.TryGetValue(id, out var h)) return $"Btn {id}";
+        return h switch { "left stick press" => "L-stick", "right stick press" => "R-stick", _ => h };
+    }
+
+    /// <summary>"Left click / drag" -> "Left click", "Precision - slow cursor (hold)" -> "Precision".</summary>
+    public static string ShortAction(string? act)
+    {
+        var label = act is not null && Label.TryGetValue(act, out var l) ? l : "?";
+        return label.Split(" (")[0].Split(" - ")[0].Trim();
+    }
+
     public static MouseButton? MouseButtonFor(string act) => act switch
     {
         "left_click" => MouseButton.Left,
