@@ -653,6 +653,7 @@ class XInputPad:
         self.idx = idx
         self.state = XINPUT_STATE()
         self.trig = (0.0, 0.0)
+        self._trig_on = set()
 
     def read(self):
         if xinput.XInputGetState(self.idx, ctypes.byref(self.state)) != 0:
@@ -660,10 +661,13 @@ class XInputPad:
         g = self.state.Gamepad
         self.trig = (g.bLeftTrigger / 255, g.bRightTrigger / 255)
         ids = {name for name, mask in self.FLAGS if g.wButtons & mask}
-        if g.bLeftTrigger > 60:
-            ids.add("LT")
-        if g.bRightTrigger > 60:
-            ids.add("RT")
+        # triggers: press above 60, let go below 30 - a resting trigger near the line can't flicker
+        for name, val in (("LT", g.bLeftTrigger), ("RT", g.bRightTrigger)):
+            if val > (30 if name in self._trig_on else 60):
+                ids.add(name)
+                self._trig_on.add(name)
+            else:
+                self._trig_on.discard(name)
         return (frozenset(ids), g.sThumbLX / 32767, g.sThumbLY / 32767,
                 g.sThumbRX / 32767, g.sThumbRY / 32767)
 
@@ -755,6 +759,11 @@ def find_controller():
         if winmm.joyGetPosEx(i, ctypes.byref(info)) == 0:
             caps = JOYCAPSW()
             winmm.joyGetDevCapsW(i, ctypes.byref(caps), ctypes.sizeof(caps))
+            name = caps.szPname.upper()
+            if xinput and ("XBOX" in name or "XINPUT" in name or (caps.wMid, caps.wPid) == (0x045E, 0x028E)):
+                # an Xbox-mode pad that missed one XInput read: wait for XInput instead of
+                # picking it up here with the wrong button numbers
+                continue
             return GenericPad(i, caps)
     return None
 
@@ -868,7 +877,11 @@ class Engine(threading.Thread):
         self.motors = (0.0, 0.0)
         self.edge_hit = False
         self.over_link = False
-        self.link = None          # "usb" / "bluetooth" / None
+        self.fail_since = None    # when reads started failing (short dropouts are ridden out)
+        self.stable = frozenset() # debounced buttons
+        self.cand, self.cand_n = None, 0
+        self.guarded = set()      # stick buttons pressed by accident (ignored until released)
+        self.link = None         # "usb" / "bluetooth" / None
         self.battery = None       # "wired" / "empty" / "low" / "medium" / "full" / None
         self._next_batt = 0.0
 
@@ -915,6 +928,28 @@ class Engine(threading.Thread):
         if hit and not self.edge_hit:
             self.buzz("bump", "edges")
         self.edge_hit = hit
+
+    def _debounce(self, raw):
+        """A button change only counts once it's seen on two reads in a row (about 8 ms).
+        Filters single-read glitches and switch bounce, which showed up as stray clicks."""
+        if raw == self.cand:
+            self.cand_n += 1
+        else:
+            self.cand, self.cand_n = raw, 1
+        if raw != self.stable and self.cand_n >= 2:
+            self.stable = raw
+        return self.stable
+
+    def _stick_guard(self, ids, lx, ly, rx, ry):
+        """Ignore a stick's click button when it goes down while that stick is pushed to the edge:
+        on many pads a hard push presses the stick button by accident."""
+        ls, rs = ("LS", "RS") if self.pad.profile == "xinput" else ("11", "12")
+        for b, (x, y) in ((ls, (lx, ly)), (rs, (rx, ry))):
+            if b in ids and b not in self.prev and b not in self.guarded and (x * x + y * y) ** 0.5 > 0.9:
+                self.guarded.add(b)
+            elif b not in ids:
+                self.guarded.discard(b)
+        return ids - self.guarded if self.guarded else ids
 
     # ---- helpers ----
     @property
@@ -1000,7 +1035,11 @@ class Engine(threading.Thread):
         self.events.put(("kb", "close"))
 
     def _keyboard_frame(self, ids, lx, ly, rx, ry, mapping, now):
-        roles = KB_ROLES.get(self.pad.profile, {})
+        roles = dict(KB_ROLES.get(self.pad.profile, {}))
+        # only the stick that moves the mouse clicks: the other one moves between keys, and pushing
+        # it hard presses its button by accident - that was a source of stray left clicks
+        ls, rs = ("LS", "RS") if self.pad.profile == "xinput" else ("11", "12")
+        roles.pop(rs if self.cfg["swap_sticks"] else ls, None)
         for b in ids - self.prev:
             role = "close" if mapping.get(b) == "keyboard" else roles.get(b)
             if role == "close":
@@ -1302,7 +1341,8 @@ class Engine(threading.Thread):
                     self._next_scan = now + 1.0
                     self.pad = find_controller()
                     if self.pad:
-                        self.prev = frozenset()
+                        self.prev = self.stable = frozenset()
+                        self.cand, self.cand_n, self.fail_since = None, 0, None
                         self.link, self.battery = controller_link(), None
                         self._check_battery(first=True)
                         self._next_batt = now + 20.0
@@ -1317,6 +1357,14 @@ class Engine(threading.Thread):
 
             r = self.pad.read()
             if r is None:
+                # wireless/USB hiccups drop a few reads: hold everything as it is for a moment
+                # instead of letting go of buttons (which used to end drags and re-click)
+                if self.fail_since is None:
+                    self.fail_since = now
+                if now - self.fail_since < 0.6:
+                    time.sleep(TICK)
+                    continue
+                self.fail_since = None
                 self.close_radial(False)
                 self.close_keyboard()
                 self.release_all()
@@ -1327,7 +1375,9 @@ class Engine(threading.Thread):
                 self.toast("Controller disconnected", "off")
                 continue
 
-            ids, lx, ly, rx, ry = r
+            self.fail_since = None
+            raw, lx, ly, rx, ry = r
+            ids = self._stick_guard(self._debounce(raw), lx, ly, rx, ry)
             if self.cfg["swap_sticks"]:
                 lx, ly, rx, ry = rx, ry, lx, ly
             self.live = {"ids": ids, "l": (lx, ly), "r": (rx, ry), "t": self.pad.trig}
