@@ -28,6 +28,14 @@ jobs:
           $v = $p.Project.PropertyGroup.Version
           if ("v$v" -ne "${{ github.ref_name }}") { throw "tag ${{ github.ref_name }} doesn't match version $v" }
           "VERSION=$v" >> $env:GITHUB_ENV
+      - name: Install Inno Setup 6.7 (the installer's look needs it)
+        shell: pwsh
+        run: |
+          $exe = "$env:RUNNER_TEMP\innosetup.exe"
+          Invoke-WebRequest https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe -OutFile $exe
+          if ((Get-FileHash $exe -Algorithm SHA256).Hash -ne '9C73C3BAE7ED48D44112A0F48E66742C00090BDB5BEF71D9D3C056C66E97B732') { throw 'Inno Setup download does not match its checksum' }
+          Start-Process $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CURRENTUSER' -Wait
+          if (-not (Test-Path "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe")) { throw 'Inno Setup did not install' }
       - name: Build the installer
         shell: pwsh
         run: ./tools/build-release.ps1
@@ -43,9 +51,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $pre = if ($env:VERSION.Contains('-')) { '--prerelease' } else { '' }
+          # betas are published as normal releases (the title says Beta) so the "latest release" link finds them;
+          # only alpha and rc builds are marked as pre-releases
+          $pre = if ($env:VERSION -match '-(alpha|rc)') { @('--prerelease') } else { @() }
           $title = "Padvane " + $env:VERSION.Replace('-beta', ' Beta')
-          gh release create "${{ github.ref_name }}" dist/*.exe --title $title --notes-file notes.md $pre
+          gh release create "${{ github.ref_name }}" (Get-Item dist/*.exe).FullName --title $title --notes-file notes.md @pre
 
       - name: Build the Store package
         shell: pwsh
