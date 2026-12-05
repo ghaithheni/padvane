@@ -1,4 +1,3 @@
-# build output
 bin/
 obj/
 *.user
@@ -6,9 +5,3 @@ obj/
 TestResults/
 publish/
 dist/
-
-# personal files that never belong in the repo
-config.json
-*.cmprofile
-__pycache__/
-.tools/
