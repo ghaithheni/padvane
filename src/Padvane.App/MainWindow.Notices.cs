@@ -170,6 +170,11 @@ public partial class MainWindow
         adminSwitch = SwitchRow(p, "Run with admin rights",
             "Windows blocks normal apps from clicking or typing in windows that run as administrator (Task Manager, installers, some settings). With this on, the controller works everywhere. Windows asks for permission once.",
             () => cfg.AdminMode, SetAdminMode);
+        if (!AdminRights.SafeLocation && !cfg.AdminMode)
+        {
+            adminSwitch.IsEnabled = false;   // see AdminRights.SafeLocation
+            Note(p, "Available when Padvane is installed with its installer. This copy runs from a folder other programs can change, so giving it admin rights wouldn't be safe.");
+        }
         RefreshAdminStatus();
     }
 

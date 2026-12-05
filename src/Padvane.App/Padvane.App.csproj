@@ -11,6 +11,8 @@
     <Description>Use a game controller as a mouse and keyboard</Description>
     <!-- WFO0003 is a WinForms-app check; this is a WPF app, which declares DPI awareness in its manifest -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <!-- the interface is English only: leave out the framework's translated resources -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
 
   <ItemGroup>

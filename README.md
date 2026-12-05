@@ -1,106 +1,88 @@
-# Padvane (beta)
+<p align="center">
+  <img src="assets/logo.png" width="128" alt="Padvane logo: a game controller with a mouse pointer">
+</p>
 
-Use a game controller as a mouse and keyboard on Windows: move the cursor, click, scroll, type and switch apps from the couch.
+<h1 align="center">Padvane</h1>
 
-> **Beta (0.10.0).** Everything works day to day, but expect rough edges. An installer is planned before 1.0.
+<p align="center">Use a game controller as a mouse and keyboard on Windows.<br>Browse, watch and type from the couch.</p>
 
-> **Coming next:** a native Windows version written in C#, in the [`windows`](windows) folder. It will replace this Python version once it can do everything this one does. It already supports thousands of controller models (Xbox, PlayStation, Switch, 8BitDo and more) and can learn unknown ones.
+<p align="center">
+  <a href="https://github.com/ghaithheni/padvane/releases/latest"><b>Download for Windows</b></a>
+</p>
 
-## Features
+---
 
-- **Mouse control:** smooth cursor movement with precision and boost modes, momentum scrolling, and a slowdown over links and buttons that makes them easier to hit
-- **Works with most controllers:** Xbox-compatible (XInput) and generic USB/Bluetooth gamepads (DirectInput), including Switch-style pads
-- **Floating keyboard:** type with the controller, with editing shortcuts (undo, redo, cut, copy, paste, select all, tab) and accents (hold A on any key marked with a dot)
-- **Quick menu:** hold a button and point the stick to pick an action (screenshot, task view, media keys, and more)
-- **Per-app profiles:** different button layouts for different programs (browser, video player and more), switched automatically when the app comes to the front
-- **Remap by pressing:** click *Press to change*, press a button and pick its new action
-- **Live controller overlay:** a see-through picture of your controller that lights up as you press buttons. Handy for streaming, recording or learning the layout
-- **Vibration feedback:** separate patterns for clicks, menus, screen edges and status changes, with adjustable strength (Xbox-compatible mode)
-- **Battery and connection status:** shows USB or Bluetooth and the battery level when the controller reports it, and warns you when the battery is low
-- **Backup and sharing:** export and import single profiles, or back up all your settings to a file
-- **Comfort:** dark and light themes, six accent colors, three text sizes, a guided tour, a system tray icon, start with Windows, and auto-pause in fullscreen games
-- **Admin rights (optional):** Windows blocks normal apps from controlling windows that run as administrator (Task Manager, installers). Turn on **Options → Run with admin rights** to control every window; you confirm it once
-- **Steam check:** warns you when Steam is running, because Steam Input can move the mouse at the same time and cause double clicks or a cursor that's too fast
-- **Updates:** checks GitHub for a new version about once a day and installs it when you say so. Your settings and profiles are kept and the previous version is backed up
-- **Diagnostics:** **Options → Copy diagnostics** puts your setup and the app's recent log on the clipboard, ready to paste into a bug report
+## What it does
 
-## Requirements
+- **Works with your controller:** Xbox, PlayStation, Switch, 8BitDo and thousands more, over USB or Bluetooth, with their real button names. An unknown controller can be taught by pressing each button once.
+- **Smooth cursor:** precision and boost modes, momentum scrolling, and a slowdown over links and buttons that makes them easier to hit
+- **Type with the controller:** an on-screen keyboard that follows your Windows keyboard languages, with accents and editing shortcuts
+- **Quick menu:** hold the right stick in and point to pick an action, like a screenshot, task view or media keys
+- **Per-app profiles:** different buttons for your browser, video player and other apps, switched automatically
+- **Stick drift check:** finds out where your sticks rest on their own and suggests the right deadzone, so the cursor never creeps
+- **Live overlay:** a see-through picture of your controller that lights up as you press, for streams or learning the buttons
+- **Stays out of the way:** pauses itself in fullscreen games, lives in the system tray and can start with Windows
 
-- Windows 10 or 11
-- [Python](https://www.python.org/downloads/) 3.10 or newer. Nothing else: the app uses only the standard library.
+## Install
 
-## Getting started
+1. Download **Padvane-…-setup.exe** from the [latest release](https://github.com/ghaithheni/padvane/releases/latest).
+2. Run it. Windows may show "Windows protected your PC" because the installer is new and not yet widely downloaded: choose **More info**, then **Run anyway**.
+3. Plug in your controller or pair it over Bluetooth. A short tour shows you the basics.
 
-1. Plug in your controller, or pair it over Bluetooth.
-2. Double-click **`Start Padvane.bat`**, or run:
+Requires Windows 10 (version 1809 or later) or Windows 11, 64-bit. Nothing else to install.
 
-   ```
-   pythonw controller_mouse.py
-   ```
+Padvane checks for new versions about once a day and tells you when one is ready. To update, run the new installer: your settings are kept. To remove it, use **Settings → Apps** in Windows.
 
-3. A short tour walks you through the basics the first time.
-
-Closing the window keeps the app running in the system tray. Right-click the tray icon to quit.
-
-To start hidden in the tray, use `pythonw controller_mouse.py --minimized`.
-
-## Default controls
+## Default buttons
 
 | Button | Action |
 | --- | --- |
-| Left stick | Move cursor |
+| Left stick | Move the cursor |
 | Right stick | Scroll |
-| A | Left click / drag |
+| A | Left click (hold to drag) |
 | B | Right click |
-| X | Floating keyboard |
+| X | On-screen keyboard |
 | Y | Enter |
 | LB / RB (hold) | Precision / boost |
-| LT / RT | Browser back / forward |
-| Back | Switch window |
-| Start | Pause / resume mouse mode |
+| LT / RT | Back / forward |
+| Back / View | Switch windows |
+| Start / Menu | Pause or resume |
 | Left stick press | Middle click |
 | Right stick press (hold) | Quick menu |
 | D-pad | Arrow keys |
 
-Every button can be changed on the **Buttons** tab, and per app on the **Profiles** tab. On Switch-style pads, A/B and X/Y sit in the Nintendo positions.
+Change any button on the **Buttons** page, or per app on **Profiles**. On Switch-style controllers, A/B and X/Y follow the Nintendo positions.
 
-## Settings
+## Good to know
 
-Settings are saved to `config.json` next to the script. Use **Options → Back up settings…** to keep a copy or move it to another PC.
+- **Steam:** if Steam Input is on for your controller, Steam and Padvane both react to it, causing double clicks or a racing cursor. Padvane warns you; turn Steam Input off for your controller type in **Steam → Settings → Controller**, or close Steam.
+- **Admin windows:** Windows stops normal apps from controlling windows that run as administrator, like Task Manager. Turn on **Options → Run with admin rights** to control those too.
+- **Something wrong?** **Options → Copy diagnostics** copies your setup and recent log, ready to paste into a [bug report](https://github.com/ghaithheni/padvane/issues/new/choose).
 
-The log file and update backups are in `%LOCALAPPDATA%\ControllerMouse` (**Options → Open log folder**).
+Settings live in `%LOCALAPPDATA%\Padvane`. **Options → Back up settings** saves them to a file you can move to another PC.
 
-## Steam
+## Build it yourself
 
-If Steam is running with Steam Input on for your controller, both Steam and Padvane react to it. In Steam, open **Settings → Controller** and turn off Steam Input for your controller type (or close Steam while using Padvane).
-
-## Project layout
-
-```
-controller_mouse.py      launcher
-cmouse/
-  main.py                start-up, single instance, admin hand-over
-  engine.py              reads the controller and drives the mouse and keyboard
-  pads.py                XInput and DirectInput controllers, vibration
-  win32.py               Windows API bindings
-  config.py              settings and profile files
-  actions.py             the action list and default layouts
-  system.py              start with Windows, admin rights, Steam detection
-  updater.py             update check and install
-  diagnostics.py         log file and diagnostics report
-  tray.py, icons.py      system tray
-  ui/                    the window, floating keyboard, overlays and tour
-tests/                   unit tests
-```
-
-## Running the tests
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 
 ```
-python -m unittest discover -s tests
+dotnet run --project src/Padvane.App -c Release    run the app
+dotnet test                                        run the tests
+./tools/build-release.ps1                          build the installer (needs Inno Setup 6)
 ```
 
-The tests also run on every push (GitHub Actions, Windows, Python 3.10 to 3.14).
+```
+src/Padvane.Core/      engine, settings, actions (no UI, fully tested)
+src/Padvane.App/       the WPF app: window, tray, overlays
+src/Padvane.Preview/   console preview of the engine
+tests/Padvane.Tests/   unit tests with a fake controller and desktop
+installer/             the Inno Setup script
+lib/SDL3/              the SDL3 controller library and its licence
+assets/logo.png        the logo; tools/make_icon.py builds the icons from it
+```
 
-## Feedback
+Releases are built by GitHub Actions: update `<Version>` in `Directory.Build.props` and `CHANGELOG.md`, then push a tag such as `v1.0.0-beta`.
 
-This is a beta. Please report bugs and ideas in [Issues](../../issues), and include the text from **Options → Copy diagnostics**.
+## Licence
+
+Padvane is free and open source under the [MIT licence](LICENSE). It includes [SDL3](https://libsdl.org) (zlib licence) and the [Figtree](https://github.com/erikdkennedy/figtree) font (SIL Open Font Licence).

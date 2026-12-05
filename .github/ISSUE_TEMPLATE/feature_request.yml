@@ -1,0 +1,11 @@
+name: Idea
+description: Suggest something new or better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Padvane to do?
+      description: Describe the situation too - what you were trying to do helps more than a solution.
+    validations:
+      required: true

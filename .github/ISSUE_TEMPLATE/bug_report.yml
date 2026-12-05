@@ -1,0 +1,22 @@
+name: Bug report
+description: Something doesn't work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: controller
+    attributes:
+      label: Controller
+      placeholder: e.g. Xbox Series controller over Bluetooth
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: In Padvane, open Options → Copy diagnostics and paste here. It lists your setup and the recent log; look it over before posting.
+      render: text

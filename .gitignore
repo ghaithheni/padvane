@@ -1,16 +1,13 @@
-# personal settings (created on first run)
-config.json
-
-# Python
-__pycache__/
-*.py[cod]
-
-# exported profiles / backups
-*.cmprofile
-
-# C# build output
+# build output
 bin/
 obj/
 *.user
 .vs/
 TestResults/
+publish/
+dist/
+
+# personal files that never belong in the repo
+config.json
+*.cmprofile
+__pycache__/

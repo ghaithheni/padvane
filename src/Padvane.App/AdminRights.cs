@@ -19,6 +19,27 @@ internal static class AdminRights
 
     public static bool Elevated => Environment.IsPrivilegedProcess;
 
+    /// <summary>
+    /// Admin mode is only allowed for a copy installed in Program Files. The task starts this exe with admin rights
+    /// at every sign-in, so the exe must sit where normal programs can't replace it - otherwise any program could
+    /// swap it and get admin rights for free. Development builds are exempt.
+    /// </summary>
+    public static bool SafeLocation
+    {
+        get
+        {
+#if DEBUG
+            return true;
+#else
+            string dir = Path.GetFullPath(AppContext.BaseDirectory);
+            return new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 }
+                .Select(Environment.GetFolderPath)
+                .Where(p => p.Length > 0)
+                .Any(p => dir.StartsWith(Path.GetFullPath(p).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+#endif
+        }
+    }
+
     static int Schtasks(params string[] args)
     {
         var psi = new ProcessStartInfo("schtasks.exe") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
@@ -100,6 +121,11 @@ internal static class AdminRights
     /// <summary>Makes the task (one Windows prompt). True when it worked, null if the prompt was declined.</summary>
     public static bool? CreateTask()
     {
+        if (!SafeLocation)
+        {
+            Log.Info("admin task refused: not installed in Program Files");
+            return false;
+        }
         string path = Path.Combine(Path.GetTempPath(), $"Padvane-task-{Environment.ProcessId}.xml");
         try
         {

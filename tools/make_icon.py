@@ -1,8 +1,8 @@
-"""Builds Assets/app.ico, and the tray icons, from the logo artwork (windows/assets/logo.png).
+"""Builds Assets/app.ico, and the tray icons, from the logo artwork (assets/logo.png).
 
 The artwork is trimmed to its shape and centred on a square with a little room around it. Small sizes get a
 touch of sharpening so the D-pad and pointer stay readable at 16 pixels.
-Run: python windows/tools/make_icon.py   (needs Pillow and NumPy)
+Run: python tools/make_icon.py   (needs Pillow and NumPy)
 """
 from pathlib import Path
 

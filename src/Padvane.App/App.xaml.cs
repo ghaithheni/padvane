@@ -15,7 +15,7 @@ public partial class App : Application
     public static string Version { get; } =
         (Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0")
         .Split('+')[0];
-    public static string DisplayVersion => Version.Replace('-', ' ');
+    public static string DisplayVersion => Version.Replace("-beta", " Beta").Replace('-', ' ');
     public static new App Current => (App)Application.Current;
 
     Mutex? mutex;
@@ -88,7 +88,7 @@ public partial class App : Application
             else
                 startHidden = true;
         }
-        else if (Cfg.AdminMode && !AdminRights.Elevated && !AlreadyRunning() && AdminRights.TaskExists()
+        else if (Cfg.AdminMode && AdminRights.SafeLocation && !AdminRights.Elevated && !AlreadyRunning() && AdminRights.TaskExists()
                  && AdminRights.StartTask(show: !startHidden))
         {
             Log.Info("started the copy with admin rights");   // hand over: no Windows prompt thanks to the task
@@ -141,7 +141,14 @@ public partial class App : Application
                         keyboard.PreviewLanguage((nint)hkl);
             }, DispatcherPriority.ApplicationIdle);
 #endif
-        if (SettingsStore.Damaged)
+        if (Cfg.AdminMode && !AdminRights.Elevated && !AdminRights.TaskExists())
+        {
+            // installing or moving Padvane removes the old admin task: say so instead of silently running without
+            Cfg.AdminMode = false;
+            SaveSoon();
+            Dispatcher.BeginInvoke(() => Notify("Admin rights are off after the update. Turn them on again in Options if you need them.", Tone.Info, important: true), DispatcherPriority.ApplicationIdle);
+        }
+        else if (SettingsStore.Damaged)
             Dispatcher.BeginInvoke(() => Notify("Your settings file was damaged, so Padvane started with the defaults. A copy of the old file is in the settings folder.", Tone.Off, important: true), DispatcherPriority.ApplicationIdle);
         else if (startHidden)
             Dispatcher.BeginInvoke(() => Notify("Padvane is running in the tray", Tone.Info), DispatcherPriority.ApplicationIdle);
