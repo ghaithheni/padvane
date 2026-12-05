@@ -224,6 +224,24 @@ public partial class MainWindow
     /// <summary>Development only: presses a button for a preview ("resetall", "undo").</summary>
     internal void PreviewAction(string what)
     {
+        if (what.StartsWith("drift=", StringComparison.Ordinal))   // a finished check with these resting positions
+        {
+            var v = what[6..].Split(',').Select(t => double.Parse(t, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            var d = new DriftCheck();
+            for (int i = 0; i < 90; i++)
+                d.Add(v[0], v[1], v[2], v[3]);
+            driftResult = d.Finish();
+            ShowDrift();
+            return;
+        }
+        if (what.StartsWith("type=", StringComparison.Ordinal))
+        {
+            searchBox!.Text = what[5..];
+            searchBox.Focus();
+            searchBox.CaretIndex = searchBox.Text.Length;
+            searchPopup!.IsOpen = false;
+            return;
+        }
         if (what == "resetall")
             ResetAll();
         else if (what == "undo")

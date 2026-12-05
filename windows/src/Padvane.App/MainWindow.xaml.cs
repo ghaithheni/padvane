@@ -218,6 +218,8 @@ public partial class MainWindow : Window
         RefreshControllerPage();
         UpdateInfo();
         RefreshHomeActions(st);
+        if (driftRun is null)
+            ShowDrift();   // connected or not changes what the drift check offers
         if (current == "Home")
             PageSub.Text = HomeSub(st);
         if (tourActive)
@@ -270,6 +272,8 @@ public partial class MainWindow : Window
         TourWatch(live, st);
         if (current == "Home")
             homeMap.Refresh(live, cfg.Deadzone / 100.0, cfg.SwapSticks);
+        if (current == "Controller")
+            DriftTick(live);
         if (current == "Buttons")
             foreach (var (id, (row, _)) in rows)
                 row.SetResourceReference(Border.BackgroundProperty, live.Pressed(id) ? "AccentBg" : "Tile");
@@ -847,6 +851,8 @@ public partial class MainWindow : Window
         Section(p, "Connected controller");
         controllerInfo = new StackPanel();
         p.Children.Add(controllerInfo);
+
+        BuildDrift(p);
 
         Section(p, "Live overlay");
         var overlaySwitch = SwitchRow(p, "Show controller overlay",
