@@ -268,7 +268,7 @@ public partial class MainWindow
     {
         cfg.StartWithWindows = on;
         // with admin rights on, the task starts the app at sign-in and checks this setting
-        TryStartup(on && !(cfg.AdminMode && AdminRights.TaskExists()));
+        TryStartup(on && !(cfg.AdminMode && AdminRights.TaskStartsThisExe()));
     }
 
     void TryStartup(bool on)

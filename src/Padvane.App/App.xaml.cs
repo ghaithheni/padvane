@@ -88,7 +88,7 @@ public partial class App : Application
             else
                 startHidden = true;
         }
-        else if (Cfg.AdminMode && AdminRights.SafeLocation && !AdminRights.Elevated && !AlreadyRunning() && AdminRights.TaskExists()
+        else if (Cfg.AdminMode && AdminRights.SafeLocation && !AdminRights.Elevated && !AlreadyRunning() && AdminRights.TaskStartsThisExe()
                  && AdminRights.StartTask(show: !startHidden))
         {
             Log.Info("started the copy with admin rights");   // hand over: no Windows prompt thanks to the task
@@ -103,7 +103,7 @@ public partial class App : Application
         }
 
         Theme.Apply(Cfg);
-        bool taskStartsUs = Cfg.AdminMode && AdminRights.TaskExists();
+        bool taskStartsUs = Cfg.AdminMode && AdminRights.TaskStartsThisExe();
         if (Cfg.StartWithWindows && !taskStartsUs && !global::Padvane.App.Startup.Enabled)   // the app was moved or renamed: point the entry at this exe
         {
             try { global::Padvane.App.Startup.Set(true); }
@@ -141,12 +141,12 @@ public partial class App : Application
                         keyboard.PreviewLanguage((nint)hkl);
             }, DispatcherPriority.ApplicationIdle);
 #endif
-        if (Cfg.AdminMode && !AdminRights.Elevated && !AdminRights.TaskExists())
+        if (Cfg.AdminMode && !AdminRights.Elevated && !AdminRights.TaskStartsThisExe())
         {
             // installing or moving Padvane removes the old admin task: say so instead of silently running without
             Cfg.AdminMode = false;
             SaveSoon();
-            Dispatcher.BeginInvoke(() => Notify("Admin rights are off after the update. Turn them on again in Options if you need them.", Tone.Info, important: true), DispatcherPriority.ApplicationIdle);
+            Dispatcher.BeginInvoke(() => Notify("Admin rights were turned off because Padvane was installed or moved. Turn them on again in Options if you need them.", Tone.Info, important: true), DispatcherPriority.ApplicationIdle);
         }
         else if (SettingsStore.Damaged)
             Dispatcher.BeginInvoke(() => Notify("Your settings file was damaged, so Padvane started with the defaults. A copy of the old file is in the settings folder.", Tone.Off, important: true), DispatcherPriority.ApplicationIdle);

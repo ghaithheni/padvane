@@ -78,9 +78,26 @@ begin
   Sleep(500);
 end;
 
+// The admin-mode task starts one exact exe with admin rights at sign-in. If it starts a copy other than
+// the one being installed (an old folder, a development build), delete it: the user turns admin mode on
+// again from the installed copy.
+procedure RemoveForeignAdminTask();
+var
+  Output: TExecOutput;
+  Code: Integer;
+  Xml: String;
+begin
+  if not ExecAndCaptureOutput(ExpandConstant('{sys}\schtasks.exe'), '/Query /TN "Padvane" /XML', '', SW_HIDE, ewWaitUntilTerminated, Code, Output) or (Code <> 0) then
+    exit;
+  Xml := Lowercase(StringJoin('', Output.StdOut));
+  if Pos(Lowercase('<Command>' + ExpandConstant('{app}\{#AppExe}') + '</Command>'), Xml) = 0 then
+    Exec(ExpandConstant('{sys}\schtasks.exe'), '/Delete /TN "Padvane" /F', '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   StopPadvane();
+  RemoveForeignAdminTask();
   Result := '';
 end;
 

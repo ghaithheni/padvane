@@ -62,6 +62,35 @@ internal static class AdminRights
 
     public static bool TaskExists() => Schtasks("/Query", "/TN", TaskName) == 0;
 
+    /// <summary>
+    /// The admin task exists and starts this very exe. A task left by a copy elsewhere (an old folder, a
+    /// development build) doesn't count: starting it would run that other copy with admin rights.
+    /// </summary>
+    public static bool TaskStartsThisExe()
+    {
+        if (Environment.ProcessPath is not { } exe)
+            return false;
+        var psi = new ProcessStartInfo("schtasks.exe") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in new[] { "/Query", "/TN", TaskName, "/XML" })
+            psi.ArgumentList.Add(a);
+        try
+        {
+            using var p = Process.Start(psi);
+            if (p is null)
+                return false;
+            var xml = p.StandardOutput.ReadToEndAsync();
+            p.StandardError.ReadToEndAsync();
+            if (!p.WaitForExit(20000) || p.ExitCode != 0)
+                return false;
+            var command = System.Xml.Linq.XDocument.Parse(xml.Result).Descendants().FirstOrDefault(e => e.Name.LocalName == "Command")?.Value;
+            return command is not null && string.Equals(Path.GetFullPath(command.Trim('"')), Path.GetFullPath(exe), StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception e) when (e is Win32Exception or System.Xml.XmlException or ArgumentException or IOException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Runs a program with admin rights (Windows asks first). Its exit code, or null if the person said no.</summary>
     static int? RunElevated(string exe, string args)
     {
