@@ -1,7 +1,7 @@
 {
-  "_comment": "From Partner Center > Padvane > Product management > Product identity. Until they're filled in, the package can only be tried locally.",
-  "name": "Padvane.Local",
-  "publisher": "CN=Padvane Local Test",
+  "_comment": "From Partner Center > Padvane > Product management > Product identity.",
+  "name": "GhaithHeni.Padvane",
+  "publisher": "CN=37038ECD-CBEF-40FC-8BF4-BEDE5A0F6845",
   "publisher_display_name": "Ghaith Heni",
-  "store_product_id": ""
+  "store_product_id": "9PG7LQ7NBV3P"
 }

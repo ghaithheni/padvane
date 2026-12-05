@@ -5,6 +5,8 @@ Copy these into Partner Center (Padvane > Store listings > English). Keep them i
 ## Product name
 Padvane
 
+Store page (live once certified): https://apps.microsoft.com/detail/9PG7LQ7NBV3P
+
 ## Short description (up to 100 characters)
 Use your game controller as a mouse and keyboard. Browse, watch and type from the couch.
 
