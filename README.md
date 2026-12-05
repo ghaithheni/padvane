@@ -8,8 +8,8 @@
 Browse, watch and type from the couch.
 
 <a href="https://github.com/ghaithheni/padvane/releases/latest"><img src="https://img.shields.io/badge/Download_for_Windows-3A52E0?style=for-the-badge&logo=github&logoColor=white" height="40" alt="Download for Windows"></a>
-&nbsp;
-<a href="https://apps.microsoft.com/detail/9PG7LQ7NBV3P"><img src="https://get.microsoft.com/images/en-us%20dark.svg" height="40" alt="Get it from Microsoft"></a>
+
+<sub>Microsoft Store version coming soon</sub>
 
 [![Latest release](https://img.shields.io/github/v/release/ghaithheni/padvane?include_prereleases&label=version&color=3A52E0)](https://github.com/ghaithheni/padvane/releases)
 [![Build](https://img.shields.io/github/actions/workflow/status/ghaithheni/padvane/ci.yml?branch=main&label=build)](https://github.com/ghaithheni/padvane/actions/workflows/ci.yml)
@@ -92,12 +92,12 @@ Plug in a controller and the left stick moves the cursor, the right stick scroll
 
 <table>
   <tr>
-    <th width="50%">Microsoft Store <sub>(recommended)</sub></th>
+    <th width="50%">Microsoft Store</th>
     <th width="50%">GitHub</th>
   </tr>
   <tr>
     <td valign="top">
-      <a href="https://apps.microsoft.com/detail/9PG7LQ7NBV3P">Get Padvane from the Store</a>. It installs in one click, without security warnings, and updates itself.
+      <i>Coming soon: Padvane is being reviewed for the Store.</i> Once it's there, it installs in one click, without security warnings, and updates itself.
     </td>
     <td valign="top">
       Download <b>Padvane-…-setup.exe</b> from the <a href="https://github.com/ghaithheni/padvane/releases/latest">latest release</a> and run it. Padvane tells you when a new version is out; run the new installer to update, and your settings are kept.
@@ -107,7 +107,7 @@ Plug in a controller and the left stick moves the cursor, the right stick scroll
   </tr>
 </table>
 
-Both are the same app, released together. You need Windows 10 (1809 or later) or Windows 11, 64-bit. Nothing else to install.
+Both are the same app, released together. To check that your download is genuine, compare its SHA-256 fingerprint (listed in the release notes) with `Get-FileHash Padvane-*-setup.exe` in PowerShell. You need Windows 10 (1809 or later) or Windows 11, 64-bit. Nothing else to install.
 
 Then plug in your controller or pair it over Bluetooth: a short tour shows you the basics.
 

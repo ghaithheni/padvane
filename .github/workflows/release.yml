@@ -45,7 +45,19 @@ jobs:
           $text = Get-Content CHANGELOG.md -Raw
           $m = [regex]::Match($text, "(?ms)^## $([regex]::Escape($env:VERSION))\b[^\n]*\n(.*?)(?=^## |\z)")
           if (-not $m.Success) { throw "CHANGELOG.md has no section for $env:VERSION" }
-          $m.Groups[1].Value.Trim() | Set-Content notes.md -Encoding utf8
+          $setup = Get-Item dist/*.exe
+          $hash = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash
+          @"
+          $($m.Groups[1].Value.Trim())
+
+          ## Install
+
+          Download **$($setup.Name)** below and run it. It needs Windows 10 (1809 or later) or Windows 11, 64-bit, and nothing else.
+
+          Windows may show *"Windows protected your PC"* because the installer isn't signed with a paid certificate: choose **More info**, then **Run anyway**. Already have Padvane? The installer updates it and keeps your settings.
+
+          SHA-256 of $($setup.Name): ``$hash``
+          "@ -replace '(?m)^          ', '' | Set-Content notes.md -Encoding utf8
       - name: Publish
         shell: pwsh
         env:
