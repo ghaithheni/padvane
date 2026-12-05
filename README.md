@@ -1,43 +1,119 @@
-<p align="center">
-  <img src="assets/logo.png" width="128" alt="Padvane logo: a game controller with a mouse pointer">
-</p>
+<div align="center">
 
-<h1 align="center">Padvane</h1>
+<img src="assets/logo.png" width="112" alt="Padvane logo: a game controller with a mouse pointer">
 
-<p align="center">Use a game controller as a mouse and keyboard on Windows.<br>Browse, watch and type from the couch.</p>
+# Padvane
 
-<p align="center">
-  <a href="https://github.com/ghaithheni/padvane/releases/latest"><b>Download for Windows</b></a>
-</p>
+**Your game controller, as a mouse and keyboard for Windows.**<br>
+Browse, watch and type from the couch.
 
----
+<a href="https://github.com/ghaithheni/padvane/releases/latest"><img src="https://img.shields.io/badge/Download_for_Windows-3A52E0?style=for-the-badge&logo=github&logoColor=white" height="40" alt="Download for Windows"></a>
+&nbsp;
+<a href="https://apps.microsoft.com/detail/9PG7LQ7NBV3P"><img src="https://get.microsoft.com/images/en-us%20dark.svg" height="40" alt="Get it from Microsoft"></a>
 
-## What it does
+[![Latest release](https://img.shields.io/github/v/release/ghaithheni/padvane?include_prereleases&label=version&color=3A52E0)](https://github.com/ghaithheni/padvane/releases)
+[![Build](https://img.shields.io/github/actions/workflow/status/ghaithheni/padvane/ci.yml?branch=main&label=build)](https://github.com/ghaithheni/padvane/actions/workflows/ci.yml)
+![Windows 10 and 11](https://img.shields.io/badge/Windows-10_%7C_11-3A52E0)
+[![MIT licence](https://img.shields.io/badge/licence-MIT-3A52E0)](LICENSE)
 
-- **Works with your controller:** Xbox, PlayStation, Switch, 8BitDo and thousands more, over USB or Bluetooth, with their real button names. An unknown controller can be taught by pressing each button once.
-- **Smooth cursor:** precision and boost modes, momentum scrolling, and a slowdown over links and buttons that makes them easier to hit
-- **Type with the controller:** an on-screen keyboard that follows your Windows keyboard languages, with accents and editing shortcuts
-- **Quick menu:** hold the right stick in and point to pick an action, like a screenshot, task view or media keys
-- **Per-app profiles:** different buttons for your browser, video player and other apps, switched automatically
-- **Stick drift check:** finds out where your sticks rest on their own and suggests the right deadzone, so the cursor never creeps
-- **Live overlay:** a see-through picture of your controller that lights up as you press, for streams or learning the buttons
-- **Stays out of the way:** pauses itself in fullscreen games, lives in the system tray and can start with Windows
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/home-dark.png">
+  <img src="docs/img/home-light.png" width="860" alt="Padvane's home screen: a picture of the connected controller with what each button does">
+</picture>
+
+</div>
+
+<br>
+
+Plug in a controller and the left stick moves the cursor, the right stick scrolls, and A and B click. No setup, no drivers: Padvane recognises your controller and shows you what every button does.
+
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <h3>🎮 Any controller</h3>
+      Xbox, PlayStation, Switch, 8BitDo and thousands more, over USB or Bluetooth, with their real button names. Teach it an unknown one by pressing each button once.
+    </td>
+    <td width="33%" valign="top">
+      <h3>🖱️ A cursor that feels right</h3>
+      Precision and boost buttons, momentum scrolling, and a gentle slowdown over links and buttons so they're easy to hit.
+    </td>
+    <td width="33%" valign="top">
+      <h3>⌨️ Type from the couch</h3>
+      An on-screen keyboard that follows your Windows languages, with accents and shortcuts like copy, paste and undo.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <h3>🗂️ Per-app profiles</h3>
+      Different buttons for your browser and video player, switched automatically when the app comes to the front.
+    </td>
+    <td valign="top">
+      <h3>🎯 Stick drift check</h3>
+      Finds where your sticks rest on their own and suggests the right deadzone, so the cursor never creeps.
+    </td>
+    <td valign="top">
+      <h3>🌙 Stays out of the way</h3>
+      Pauses itself in fullscreen games, lives in the tray and can start with Windows. Dark and light themes.
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="33%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/img/drift-dark.png">
+        <img src="docs/img/drift-light.png" alt="Stick drift check suggesting a deadzone">
+      </picture>
+    </td>
+    <td width="33%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/img/profiles-dark.png">
+        <img src="docs/img/profiles-light.png" alt="A video player profile linked to vlc.exe">
+      </picture>
+    </td>
+    <td width="33%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/img/search-dark.png">
+        <img src="docs/img/search-light.png" alt="Searching the settings for 'cursor'">
+      </picture>
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Fix stick drift in one click</sub></td>
+    <td align="center"><sub>Buttons that change with the app</sub></td>
+    <td align="center"><sub>Find any setting with Ctrl+F</sub></td>
+  </tr>
+</table>
 
 ## Install
 
-**From the Microsoft Store** (coming soon; the easiest way: no warnings, automatic updates).
+<table>
+  <tr>
+    <th width="50%">Microsoft Store <sub>(recommended)</sub></th>
+    <th width="50%">GitHub</th>
+  </tr>
+  <tr>
+    <td valign="top">
+      <a href="https://apps.microsoft.com/detail/9PG7LQ7NBV3P">Get Padvane from the Store</a>. It installs in one click, without security warnings, and updates itself.
+    </td>
+    <td valign="top">
+      Download <b>Padvane-…-setup.exe</b> from the <a href="https://github.com/ghaithheni/padvane/releases/latest">latest release</a> and run it. Padvane tells you when a new version is out; run the new installer to update, and your settings are kept.
+      <br><br>
+      Windows may say <i>"Windows protected your PC"</i>, because the installer isn't signed with a paid certificate. Choose <b>More info → Run anyway</b>.
+    </td>
+  </tr>
+</table>
 
-**Or from GitHub:**
+Both are the same app, released together. You need Windows 10 (1809 or later) or Windows 11, 64-bit. Nothing else to install.
 
-1. Download **Padvane-…-setup.exe** from the [latest release](https://github.com/ghaithheni/padvane/releases/latest).
-2. Run it. Windows may show "Windows protected your PC" because the installer is new and not yet widely downloaded: choose **More info**, then **Run anyway**.
-3. Plug in your controller or pair it over Bluetooth. A short tour shows you the basics.
+Then plug in your controller or pair it over Bluetooth: a short tour shows you the basics.
 
-Requires Windows 10 (version 1809 or later) or Windows 11, 64-bit. Nothing else to install.
-
-The GitHub version checks for new versions about once a day and tells you when one is ready. To update, run the new installer: it recognises the installed version and keeps your settings. To remove Padvane, use **Settings → Apps** in Windows. Both versions are the same app, released together; the Store version can't use admin rights, because Windows doesn't allow it for Store apps.
-
-## Default buttons
+<details>
+<summary><b>Default buttons</b></summary>
+<br>
 
 | Button | Action |
 | --- | --- |
@@ -57,15 +133,45 @@ The GitHub version checks for new versions about once a day and tells you when o
 
 Change any button on the **Buttons** page, or per app on **Profiles**. On Switch-style controllers, A/B and X/Y follow the Nintendo positions.
 
-## Good to know
+</details>
 
-- **Steam:** if Steam Input is on for your controller, Steam and Padvane both react to it, causing double clicks or a racing cursor. Padvane warns you; turn Steam Input off for your controller type in **Steam → Settings → Controller**, or close Steam.
-- **Admin windows:** Windows stops normal apps from controlling windows that run as administrator, like Task Manager. Turn on **Options → Run with admin rights** to control those too.
-- **Something wrong?** **Options → Copy diagnostics** copies your setup and recent log, ready to paste into a [bug report](https://github.com/ghaithheni/padvane/issues/new/choose).
+<details>
+<summary><b>The cursor goes wild or clicks twice</b></summary>
+<br>
 
-Settings live in `%LOCALAPPDATA%\Padvane`. **Options → Back up settings** saves them to a file you can move to another PC.
+That's usually Steam: with Steam Input on, Steam moves the mouse with your controller too. Padvane warns you when Steam is running. Turn Steam Input off for your controller type in **Steam → Settings → Controller**, or close Steam while using Padvane.
+
+</details>
+
+<details>
+<summary><b>It doesn't work in Task Manager or installers</b></summary>
+<br>
+
+Windows stops normal apps from controlling windows that run as administrator. In the GitHub version, turn on **Options → Run with admin rights** to control those too. Windows doesn't allow this for Store apps.
+
+</details>
+
+<details>
+<summary><b>Where are my settings?</b></summary>
+<br>
+
+In `%LOCALAPPDATA%\Padvane` (the Store version keeps them in its own app folder). **Options → Back up settings** saves them to a file you can move to another PC. Uninstalling asks whether to keep them.
+
+</details>
+
+<details>
+<summary><b>Something's wrong</b></summary>
+<br>
+
+Open **Options → Copy diagnostics** and paste the result into a [bug report](https://github.com/ghaithheni/padvane/issues/new/choose). Ideas are welcome there too.
+
+</details>
 
 ## Build it yourself
+
+<details>
+<summary>For developers: build, test and release</summary>
+<br>
 
 You need the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 
@@ -83,12 +189,15 @@ src/Padvane.Preview/   console preview of the engine
 tests/Padvane.Tests/   unit tests with a fake controller and desktop
 installer/             the Inno Setup script and its artwork
 store/                 the Store package manifest, artwork, listing text and screenshots
+docs/img/              the screenshots on this page
 lib/SDL3/              the SDL3 controller library and its licence
 assets/logo.png        the logo; tools/make_icon.py and tools/make_art.py build every icon and image from it
 ```
 
 Releases are built by GitHub Actions: update `<Version>` in `Directory.Build.props` and `CHANGELOG.md`, then push a tag such as `v1.0.0-beta`. The same tag publishes the GitHub release and submits the same version to the Microsoft Store. The Store needs a new version number each time (1.0.0-beta becomes 1.0.0.0), so don't follow a beta with a final release of the same numbers: go from 1.0.0-beta to 1.0.1.
 
+</details>
+
 ## Licence
 
-Padvane is free and open source under the [MIT licence](LICENSE), and collects no data ([privacy](PRIVACY.md)). It includes [SDL3](https://libsdl.org) (zlib licence) and the [Figtree](https://github.com/erikdkennedy/figtree) font (SIL Open Font Licence).
+Free and open source under the [MIT licence](LICENSE). Padvane collects no data ([privacy](PRIVACY.md)). It includes [SDL3](https://libsdl.org) (zlib licence) and the [Figtree](https://github.com/erikdkennedy/figtree) font (SIL Open Font Licence).
