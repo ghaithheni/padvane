@@ -1,3 +1,4 @@
+using Padvane.Core;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
@@ -62,9 +63,67 @@ internal static partial class NativeMethods
     }
 }
 
-/// <summary>"Start with Windows" through the current user's Run key.</summary>
+/// <summary>
+/// "Start with Windows": the current user's Run key for the installed version; for a Store copy, the package's
+/// startup task (Store apps can't use the Run key), which the user can also switch in Windows Settings.
+/// </summary>
 internal static class Startup
 {
+    const string TaskId = "PadvaneStartup";   // matches the startupTask in store/AppxManifest.xml
+#pragma warning disable CS0649   // only set in the Store build
+    static bool packagedEnabled;
+#pragma warning restore CS0649
+
+    /// <summary>For a Store copy: reads the startup task's state (call at start, before showing the switch).</summary>
+    public static async Task<bool> RefreshAsync()
+    {
+#if STORE
+        try
+        {
+            var task = await Windows.ApplicationModel.StartupTask.GetAsync(TaskId);
+            packagedEnabled = task.State is Windows.ApplicationModel.StartupTaskState.Enabled or Windows.ApplicationModel.StartupTaskState.EnabledByPolicy;
+        }
+        catch (Exception e) { Log.Info($"startup task unavailable: {e.Message}"); }
+#else
+        await Task.CompletedTask;
+#endif
+        return packagedEnabled;
+    }
+
+    /// <summary>Whether this launch is the Store startup task signing in (show only the tray, like --minimized).</summary>
+    public static bool LaunchedAtSignIn()
+    {
+#if STORE
+        try
+        {
+            return Packaged.IsPackaged && Windows.ApplicationModel.AppInstance.GetActivatedEventArgs()?.Kind == Windows.ApplicationModel.Activation.ActivationKind.StartupTask;
+        }
+        catch (Exception) { return false; }
+#else
+        return false;
+#endif
+    }
+
+#if STORE
+    static async void SetPackaged(bool on)
+    {
+        try
+        {
+            var task = await Windows.ApplicationModel.StartupTask.GetAsync(TaskId);
+            if (!on)
+                task.Disable();
+            else if (task.State == Windows.ApplicationModel.StartupTaskState.DisabledByUser)
+                // turned off in Windows Settings: only the user can turn it back on there
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:startupapps") { UseShellExecute = true });
+            else if (task.State == Windows.ApplicationModel.StartupTaskState.Disabled)
+                await task.RequestEnableAsync();
+            packagedEnabled = task.State is Windows.ApplicationModel.StartupTaskState.Enabled or Windows.ApplicationModel.StartupTaskState.EnabledByPolicy;
+            Log.Info($"startup task: {task.State}");
+        }
+        catch (Exception e) { Log.Info($"couldn't change the startup task: {e.Message}"); }
+    }
+#endif
+
     const string Key = @"Software\Microsoft\Windows\CurrentVersion\Run";
     const string Name = "Padvane";
     const string OldName = "ControllerMouse";   // before the rename (the Python version uses it too)
@@ -75,6 +134,8 @@ internal static class Startup
     {
         get
         {
+            if (Packaged.IsPackaged)
+                return packagedEnabled;
             using var k = Registry.CurrentUser.OpenSubKey(Key);
             return k?.GetValue(Name) is string v && Environment.ProcessPath is { } exe &&
                    v.Contains(exe, StringComparison.OrdinalIgnoreCase);
@@ -83,6 +144,13 @@ internal static class Startup
 
     public static void Set(bool on)
     {
+        if (Packaged.IsPackaged)
+        {
+#if STORE
+            SetPackaged(on);
+#endif
+            return;
+        }
         using var k = Registry.CurrentUser.CreateSubKey(Key);
         // an entry left by this app under its old name points to an exe that no longer exists
         if (k.GetValue(OldName) is string old && old.Contains("ControllerMouse.exe", StringComparison.OrdinalIgnoreCase))

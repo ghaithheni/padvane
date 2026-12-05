@@ -11,4 +11,4 @@ The first public release.
 - Search every setting with Ctrl+F; most changes can be undone
 - Optional admin rights, so the controller also works in Task Manager and installers
 - Pauses itself in fullscreen games, warns when Steam Input could interfere, and checks for updates
-- Installs to Program Files; uninstalling removes everything it added
+- Available from the Microsoft Store, or as an installer from GitHub that recognises an existing install and updates it in place

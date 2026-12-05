@@ -27,7 +27,8 @@ public partial class MainWindow
             if (cfg.AutoUpdateCheck && DateTimeOffset.UtcNow.ToUnixTimeSeconds() - cfg.LastUpdateCheck > 20 * 3600)
                 CheckUpdates(manual: false);
         };
-        updateTimer.Start();
+        if (!Packaged.IsPackaged)   // the Store updates its apps itself
+            updateTimer.Start();
     }
 
     // ---- updates
@@ -38,6 +39,11 @@ public partial class MainWindow
     void UpdatesSection(Panel p)
     {
         Section(p, "Updates");
+        if (Packaged.IsPackaged)
+        {
+            Note(p, $"You have {App.DisplayVersion}. The Microsoft Store keeps Padvane up to date.");
+            return;
+        }
         SwitchRow(p, "Check for updates automatically", "Looks for a new version on GitHub about once a day. Nothing is downloaded without asking.",
                   () => cfg.AutoUpdateCheck, v => cfg.AutoUpdateCheck = v);
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
@@ -94,6 +100,7 @@ public partial class MainWindow
         var extra = new Dictionary<string, string>
         {
             ["Admin rights"] = (AdminRights.Elevated ? "yes" : "no") + (cfg.AdminMode ? " (admin mode on)" : ""),
+            ["Edition"] = Packaged.IsPackaged ? "Microsoft Store" : AdminRights.SafeLocation ? "installed" : "portable",
             ["Steam running"] = Process.GetProcessesByName("steam").Length > 0 ? "yes" : "no",
         };
         try { Clipboard.SetText(Diagnostics.Report(App.Version, app.Status, cfg, extra)); }
@@ -166,6 +173,11 @@ public partial class MainWindow
     void AdminSection(Panel p)
     {
         Section(p, "Admin rights");
+        if (Packaged.IsPackaged)
+        {
+            Note(p, "Windows doesn't let Microsoft Store apps run with admin rights, so windows that run as administrator (like Task Manager) can't be controlled from this copy.");
+            return;
+        }
         adminStatus = Note(p, "");
         adminSwitch = SwitchRow(p, "Run with admin rights",
             "Windows blocks normal apps from clicking or typing in windows that run as administrator (Task Manager, installers, some settings). With this on, the controller works everywhere. Windows asks for permission once.",
@@ -262,6 +274,13 @@ public partial class MainWindow
         var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
         t.Tick += (_, _) => { t.Stop(); app.Restart(next); };
         t.Start();
+    }
+
+    /// <summary>Shows the current start-with-Windows state (it can change in Windows Settings for a Store copy).</summary>
+    public void RefreshStartup()
+    {
+        if (startupSwitch is not null && startupSwitch.IsChecked != Startup.Enabled)
+            startupSwitch.IsChecked = Startup.Enabled;
     }
 
     void SetStartWithWindows(bool on)

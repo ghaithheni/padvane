@@ -74,7 +74,7 @@ public partial class App : Application
         }
 #endif
         Cfg = SettingsStore.Load(Paths.ConfigFile, Paths.LegacyConfigs());
-        bool startHidden = e.Args.Contains("--minimized") || Cfg.StartMinimized;
+        bool startHidden = e.Args.Contains("--minimized") || Cfg.StartMinimized || global::Padvane.App.Startup.LaunchedAtSignIn();
         if (e.Args.Contains("--from-task"))
         {
             // started by the admin-rights task: a launcher asked for it, or it's the sign-in trigger
@@ -104,7 +104,9 @@ public partial class App : Application
 
         Theme.Apply(Cfg);
         bool taskStartsUs = Cfg.AdminMode && AdminRights.TaskStartsThisExe();
-        if (Cfg.StartWithWindows && !taskStartsUs && !global::Padvane.App.Startup.Enabled)   // the app was moved or renamed: point the entry at this exe
+        if (Packaged.IsPackaged)   // the startup task can also be switched in Windows Settings: follow it
+            _ = global::Padvane.App.Startup.RefreshAsync().ContinueWith(t => Dispatcher.BeginInvoke(() => { Cfg.StartWithWindows = t.Result; window?.RefreshStartup(); }));
+        else if (Cfg.StartWithWindows && !taskStartsUs && !global::Padvane.App.Startup.Enabled)   // the app was moved or renamed: point the entry at this exe
         {
             try { global::Padvane.App.Startup.Set(true); }
             catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException) { }
@@ -141,7 +143,9 @@ public partial class App : Application
                         keyboard.PreviewLanguage((nint)hkl);
             }, DispatcherPriority.ApplicationIdle);
 #endif
-        if (Cfg.AdminMode && !AdminRights.Elevated && !AdminRights.TaskStartsThisExe())
+        if (Cfg.AdminMode && Packaged.IsPackaged)
+            Cfg.AdminMode = false;   // settings brought over from the installed version; Options explains
+        else if (Cfg.AdminMode && !AdminRights.Elevated && !AdminRights.TaskStartsThisExe())
         {
             // installing or moving Padvane removes the old admin task: say so instead of silently running without
             Cfg.AdminMode = false;
@@ -244,6 +248,10 @@ public partial class App : Application
 
 #if DEBUG
     bool rendering;
+
+    /// <summary>Development only: shows a connected Xbox controller, for screenshots.</summary>
+    public void PreviewConnected() => Handle(new StatusEvent(new EngineStatus(
+        true, "Xbox Wireless Controller", "xinput", Actions.DefaultMappings["xinput"].Keys.Where(k => k != "Touchpad").ToArray(), true, false, null, true, "usb", "wired")));
 
     /// <summary>
     /// Development only: draws pages of the window into PNG files, off-screen and without focus. It uses its own

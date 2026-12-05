@@ -2,10 +2,42 @@ using System.Collections.Concurrent;
 
 namespace Padvane.Core;
 
+/// <summary>Whether this copy came from the Microsoft Store (an MSIX package) rather than the installer.</summary>
+public static partial class Packaged
+{
+    [System.Runtime.InteropServices.LibraryImport("kernel32.dll")]
+    private static unsafe partial int GetCurrentPackageFamilyName(ref uint length, char* name);
+
+    /// <summary>The package family name, or null when not running from a package.</summary>
+    public static readonly string? FamilyName = Read();
+
+    public static bool IsPackaged => FamilyName is not null;
+
+    static unsafe string? Read()
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(8))
+            return null;
+        uint length = 0;
+        if (GetCurrentPackageFamilyName(ref length, null) != 122)   // ERROR_INSUFFICIENT_BUFFER; 15700 = not packaged
+            return null;
+        var buffer = new char[length];
+        fixed (char* b = buffer)
+            return GetCurrentPackageFamilyName(ref length, b) == 0 ? new string(b, 0, (int)length - 1) : null;
+    }
+}
+
 public static class Paths
 {
-    public static readonly string DataDir = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Padvane");
+    static readonly string Local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+
+    /// <summary>
+    /// The installed version keeps its data in %LOCALAPPDATA%\Padvane. A Store copy uses its package's own
+    /// folder, which Windows removes on uninstall (writes to the usual folder would be redirected there anyway,
+    /// but under a path Explorer can't show).
+    /// </summary>
+    public static readonly string DataDir = Packaged.FamilyName is { } family
+        ? Path.Combine(Local, "Packages", family, "LocalState")
+        : Path.Combine(Local, "Padvane");
     public static readonly string ConfigFile = Path.Combine(DataDir, "settings.json");
     public static readonly string LogFile = Path.Combine(DataDir, "Padvane.log");
 
@@ -15,6 +47,8 @@ public static class Paths
     /// </summary>
     public static IEnumerable<string> LegacyConfigs()
     {
+        if (Packaged.IsPackaged)   // a Store copy picks up the settings of the installed version, if any
+            yield return Path.Combine(Local, "Padvane", "settings.json");
         yield return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ControllerMouse", "settings.json");
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
             if (File.Exists(Path.Combine(dir.FullName, "controller_mouse.py")))

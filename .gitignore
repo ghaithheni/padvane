@@ -11,3 +11,4 @@ dist/
 config.json
 *.cmprofile
 __pycache__/
+.tools/

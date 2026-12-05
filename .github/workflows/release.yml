@@ -1,7 +1,11 @@
 name: Release
 
-# Push a tag like v1.0.0-beta (matching <Version> in Directory.Build.props) to build the installer
-# and publish it as a GitHub release, with that version's section of CHANGELOG.md as the notes.
+# Push a tag like v1.0.0-beta (matching <Version> in Directory.Build.props) to release that version
+# everywhere at once:
+#   GitHub: the installer, published as a release with that version's CHANGELOG.md section as the notes
+#   Microsoft Store: the MSIX package, attached to the run, and submitted for certification when the
+#     Partner Center secrets are set (STORE_TENANT_ID, STORE_SELLER_ID, STORE_CLIENT_ID,
+#     STORE_CLIENT_SECRET) and store/identity.json holds the real identity and product id
 on:
   push:
     tags: ["v*"]
@@ -42,3 +46,31 @@ jobs:
           $pre = if ($env:VERSION.Contains('-')) { '--prerelease' } else { '' }
           $title = "Padvane " + $env:VERSION.Replace('-beta', ' Beta')
           gh release create "${{ github.ref_name }}" dist/*.exe --title $title --notes-file notes.md $pre
+
+      - name: Build the Store package
+        shell: pwsh
+        run: |
+          $id = Get-Content store/identity.json -Raw | ConvertFrom-Json
+          if ($id.name -eq 'Padvane.Local') { "store/identity.json isn't filled in yet: no Store package"; exit 0 }
+          ./tools/build-store.ps1
+      - name: Keep the Store package with this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: store-package
+          path: dist/*.msix
+          if-no-files-found: ignore
+      - name: Install the Store tool
+        if: env.STORE_CLIENT_SECRET != ''
+        uses: microsoft/setup-msstore-cli@v1
+        env:
+          STORE_CLIENT_SECRET: ${{ secrets.STORE_CLIENT_SECRET }}
+      - name: Submit to the Microsoft Store
+        if: env.STORE_CLIENT_SECRET != ''
+        shell: pwsh
+        env:
+          STORE_CLIENT_SECRET: ${{ secrets.STORE_CLIENT_SECRET }}
+        run: |
+          $id = Get-Content store/identity.json -Raw | ConvertFrom-Json
+          if (-not $id.store_product_id -or -not (Test-Path dist/*.msix)) { throw 'store/identity.json needs the real identity and store_product_id' }
+          msstore reconfigure --tenantId "${{ secrets.STORE_TENANT_ID }}" --sellerId "${{ secrets.STORE_SELLER_ID }}" --clientId "${{ secrets.STORE_CLIENT_ID }}" --clientSecret $env:STORE_CLIENT_SECRET
+          msstore publish (Get-Item dist/*.msix).FullName -id $id.store_product_id

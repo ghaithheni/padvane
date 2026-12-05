@@ -224,6 +224,11 @@ public partial class MainWindow
     /// <summary>Development only: presses a button for a preview ("resetall", "undo").</summary>
     internal void PreviewAction(string what)
     {
+        if (what == "connected")
+        {
+            app.PreviewConnected();
+            return;
+        }
         if (what.StartsWith("drift=", StringComparison.Ordinal))   // a finished check with these resting positions
         {
             var v = what[6..].Split(',').Select(t => double.Parse(t, System.Globalization.CultureInfo.InvariantCulture)).ToArray();

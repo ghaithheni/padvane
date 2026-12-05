@@ -28,6 +28,8 @@ internal static class AdminRights
     {
         get
         {
+            if (Packaged.IsPackaged)
+                return false;   // Store apps can't run with admin rights
 #if DEBUG
             return true;
 #else
