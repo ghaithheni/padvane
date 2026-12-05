@@ -38,10 +38,9 @@ internal sealed class Tray : IDisposable
         foreach (var old in icons.Values)
             old.Dispose();
         icons.Clear();
-        var acc = Theme.Parse(Theme.Accents.FirstOrDefault(a => a.Name == app.Cfg.Accent).Dark ?? Theme.Accents[0].Dark);
-        icons["on"] = Render(TraySize, Drawing.Color.FromArgb(acc.R, acc.G, acc.B));
-        icons["paused"] = Render(TraySize, Drawing.Color.FromArgb(251, 191, 36));
-        icons["off"] = Render(TraySize, Drawing.Color.FromArgb(138, 146, 166));
+        icons["on"] = Render(TraySize, Look.Full);
+        icons["paused"] = Render(TraySize, Look.Paused);
+        icons["off"] = Render(TraySize, Look.Off);
     }
 
     public void Update(EngineStatus st, Settings cfg, bool reloadIcons = false)
@@ -87,88 +86,36 @@ internal sealed class Tray : IDisposable
         menu.IsOpen = true;
     }
 
-    // ---- the icon shape: a controller with a mouse pointer on its corner (same numbers as windows/tools/make_icon.py) ----
-    static readonly (double X, double Y)[] Ptr = MakePointer();
-
-    static (double X, double Y)[] MakePointer()
-    {
-        (double X, double Y)[] p = [(0.30, 0.14), (0.30, 0.80), (0.45, 0.665), (0.555, 0.885), (0.655, 0.84), (0.55, 0.62), (0.74, 0.62)];
-        return p.Select(q => (0.585 + (q.X - 0.30) * 0.62, 0.50 + (q.Y - 0.14) * 0.62)).ToArray();
-    }
-
-    static bool InBody(double u, double v)
-    {
-        double qx = Math.Max(Math.Abs(u - 0.44) - (0.36 - 0.15), 0), qy = Math.Max(Math.Abs(v - 0.40) - (0.17 - 0.15), 0);
-        static bool Circ(double u, double v, double cx, double cy, double r) => (u - cx) * (u - cx) + (v - cy) * (v - cy) <= r * r;
-        return qx * qx + qy * qy <= 0.15 * 0.15 || Circ(u, v, 0.25, 0.55, 0.155) || Circ(u, v, 0.63, 0.55, 0.155);
-    }
-
-    static bool InPointer(double u, double v)
-    {
-        bool inside = false;   // even-odd rule
-        for (int i = 0, j = Ptr.Length - 1; i < Ptr.Length; j = i++)
-            if ((Ptr[i].Y > v) != (Ptr[j].Y > v) && u < (Ptr[j].X - Ptr[i].X) * (v - Ptr[i].Y) / (Ptr[j].Y - Ptr[i].Y) + Ptr[i].X)
-                inside = !inside;
-        return inside;
-    }
-
-    static bool NearPointer(double u, double v, double gap)
-    {
-        for (int i = 0, j = Ptr.Length - 1; i < Ptr.Length; j = i++)
-        {
-            var (ax, ay) = Ptr[j];
-            double dx = Ptr[i].X - ax, dy = Ptr[i].Y - ay;
-            double t = Math.Clamp(((u - ax) * dx + (v - ay) * dy) / (dx * dx + dy * dy), 0, 1);
-            double ex = u - (ax + t * dx), ey = v - (ay + t * dy);
-            if (ex * ex + ey * ey <= gap * gap)
-                return true;
-        }
-        return false;
-    }
-
-    static bool InDetail(double u, double v)
-    {
-        if ((Math.Abs(u - 0.25) < 0.075 && Math.Abs(v - 0.40) < 0.03) || (Math.Abs(u - 0.25) < 0.03 && Math.Abs(v - 0.40) < 0.075))
-            return true;
-        return (u - 0.585) * (u - 0.585) + (v - 0.355) * (v - 0.355) <= 0.034 * 0.034
-               || (u - 0.655) * (u - 0.655) + (v - 0.41) * (v - 0.41) <= 0.034 * 0.034;
-    }
-
-    /// <summary>What a point of the icon is: 0 nothing, 1 the shape, 2 a cut-out detail.</summary>
-    static int Sample(double x, double y, int size)
-    {
-        const double k = 1.2;   // no tile in the tray, so the drawing fills the square
-        double u = (x - 0.5) / k + 0.5 - 0.035, v = (y - 0.5) / k + 0.5 + 0.075;
-        if (InPointer(u, v))
-            return 1;
-        if (NearPointer(u, v, size >= 32 ? 0.045 : 0.06) || !InBody(u, v))
-            return 0;
-        return size >= 24 && InDetail(u, v) ? 2 : 1;
-    }
-
+    // ---- the tray icon: the app's logo, its colour showing the state ----
     /// <summary>The size Windows shows tray icons at on this screen (16 at 100 %), so nothing is blurred by rescaling.</summary>
     static int TraySize => Math.Clamp(System.Windows.Forms.SystemInformation.SmallIconSize.Width, 16, 64);
 
-    static Drawing.Icon Render(int size, Drawing.Color color)
+    enum Look { Full, Paused, Off }
+
+    /// <summary>
+    /// Full colour when active; a grey controller that keeps its amber pointer when paused; all grey and faded
+    /// with no controller - told apart by colour and brightness, not only by hue.
+    /// </summary>
+    static Drawing.Icon Render(int size, Look look)
     {
-        const int ss = 4;
-        using var bmp = new Drawing.Bitmap(size, size, Drawing.Imaging.PixelFormat.Format32bppArgb);
-        for (int y = 0; y < size; y++)
-        for (int x = 0; x < size; x++)
-        {
-            int body = 0, det = 0;
-            for (int sy = 0; sy < ss; sy++)
-            for (int sx = 0; sx < ss; sx++)
+        var res = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app.ico"));
+        using var stream = res.Stream;
+        using var source = new Drawing.Icon(stream, size, size);
+        using var bmp = new Drawing.Bitmap(source.ToBitmap(), size, size);
+        if (look != Look.Full)
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
             {
-                int what = Sample((x + (sx + 0.5) / ss) / size, (y + (sy + 0.5) / ss) / size, size);
-                if (what == 1) body++;
-                else if (what == 2) det++;
+                var c = bmp.GetPixel(x, y);
+                if (c.A == 0)
+                    continue;
+                bool amber = c.R > 180 && c.R - c.B > 90 && c.G > 90;   // the pointer
+                if (look == Look.Paused && amber)
+                    continue;
+                int g = (int)(c.R * 0.3 + c.G * 0.59 + c.B * 0.11);
+                int alpha = look == Look.Off ? c.A * 55 / 100 : c.A;
+                bmp.SetPixel(x, y, Drawing.Color.FromArgb(alpha, g, g, g));
             }
-            int tot = body + det;
-            if (tot == 0) continue;
-            int Mix(int c, int dark) => (int)Math.Round((c * body + dark * det) / (double)tot);
-            bmp.SetPixel(x, y, Drawing.Color.FromArgb(255 * tot / (ss * ss), Mix(color.R, 14), Mix(color.G, 16), Mix(color.B, 20)));
-        }
         nint h = bmp.GetHicon();
         var result = (Drawing.Icon)Drawing.Icon.FromHandle(h).Clone();
         NativeMethods.DestroyIcon(h);
