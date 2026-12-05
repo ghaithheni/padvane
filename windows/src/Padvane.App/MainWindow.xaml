@@ -46,6 +46,7 @@
 
         <!-- page -->
         <Border x:Name="PageSurface" Grid.Column="1" Background="{DynamicResource Panel}" CornerRadius="10,0,0,0" Margin="0,46,0,0">
+            <Grid>
             <DockPanel x:Name="Column" Margin="40,26,0,0">
                 <StackPanel x:Name="PageHead" DockPanel.Dock="Top" Margin="0,0,18,0">
                     <TextBlock x:Name="PageTitle" Style="{StaticResource PageTitle}" />
@@ -72,6 +73,23 @@
                     </ContentControl.RenderTransform>
                 </ContentControl>
             </DockPanel>
+
+            <!-- "Undo" bar after a reset or delete -->
+            <Border x:Name="Snack" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,22" CornerRadius="10"
+                    Padding="18,8,8,8" Background="{DynamicResource ToastBg}" BorderBrush="{DynamicResource Border}"
+                    BorderThickness="1" Visibility="Collapsed">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="18" ShadowDepth="3" Opacity="0.3" />
+                </Border.Effect>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="SnackText" VerticalAlignment="Center" FontWeight="Medium" Margin="0,0,16,0" />
+                    <Button x:Name="SnackUndo" Style="{StaticResource Btn}" Content="Undo" MinWidth="76" />
+                    <Button x:Name="SnackClose" Style="{StaticResource LinkBtn}" Content="&#xE711;" FontFamily="{StaticResource IconFont}"
+                            FontSize="10" Foreground="{DynamicResource Muted}" Margin="10,0,6,0" VerticalAlignment="Center"
+                            ToolTip="Close" AutomationProperties.Name="Close" />
+                </StackPanel>
+            </Border>
+            </Grid>
         </Border>
     </Grid>
 </Window>

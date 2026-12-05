@@ -1,4 +1,4 @@
-"""Draws Assets/app.ico: a controller with a mouse pointer resting on its corner, white on a cobalt tile.
+"""Draws Assets/app.ico: a white controller with an amber mouse pointer on its corner, on a cobalt tile.
 
 The tray icon (Tray.cs, "the icon shape") uses the same shapes and numbers, so keep the two in step.
 Run: python windows/tools/make_icon.py   (needs Pillow and NumPy)
@@ -6,7 +6,7 @@ Run: python windows/tools/make_icon.py   (needs Pillow and NumPy)
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 # ---- the shape, in a unit square (same numbers as Tray.cs) ----
 SHIFT = (0.035, -0.075)   # centres the drawing
@@ -17,7 +17,9 @@ POINTER = [(0.30, 0.14), (0.30, 0.80), (0.45, 0.665), (0.555, 0.885), (0.655, 0.
 DPAD = (0.25, 0.40, 0.075, 0.03)               # centre x, y, arm length, half thickness
 BUTTONS = [(0.585, 0.355, 0.034), (0.655, 0.41, 0.034)]
 
-TOP, BOTTOM = np.array([104, 124, 255]), np.array([58, 82, 224])   # cobalt tile, lighter at the top
+TILE_LIGHT, TILE_DEEP = np.array([126, 142, 255]), np.array([47, 64, 214])   # cobalt, lit from the top left
+BODY_TOP, BODY_BOTTOM = np.array([255, 255, 255]), np.array([214, 221, 255])  # the controller, faintly cool below
+POINTER_FILL, POINTER_RIM = np.array([255, 196, 77]), np.array([30, 36, 110])  # amber pointer with a navy rim
 OUT = Path(__file__).resolve().parents[1] / "src" / "Padvane.App" / "Assets" / "app.ico"
 
 PTR = [(TIP[0] + (x - POINTER[0][0]) * SCALE, TIP[1] + (y - POINTER[0][1]) * SCALE) for x, y in POINTER]
@@ -70,31 +72,41 @@ def draw(size: int) -> Image.Image:
     n = size * ss
     g = (np.arange(n) + 0.5) / n
     U, V = np.meshgrid(g, g)
-    fill = 0.92 if size >= 32 else 1.0                     # tile margin
     k = 0.86 if size >= 32 else 0.95                       # drawing size inside the tile
     u = (U - 0.5) / k + 0.5 - SHIFT[0]
     v = (V - 0.5) / k + 0.5 - SHIFT[1]
     gap = 0.045 if size >= 32 else 0.06
 
-    # tile: rounded square
-    m = (1 - fill) / 2
-    r = 0.22
-    qx = np.maximum(np.abs(U - 0.5) - (0.5 - m - r), 0)
-    qy = np.maximum(np.abs(V - 0.5) - (0.5 - m - r), 0)
-    tile = qx * qx + qy * qy <= r * r
+    # tile: rounded square, diagonal gradient, soft light from the top left, bright hairline edge
+    margin, r = (0.04 if size >= 32 else 0.0), 0.23
+    qx = np.maximum(np.abs(U - 0.5) - (0.5 - margin - r), 0)
+    qy = np.maximum(np.abs(V - 0.5) - (0.5 - margin - r), 0)
+    dist = np.sqrt(qx * qx + qy * qy)
+    tile = dist <= r
+    edge = tile & (dist > r - 0.012)
+    rgb = TILE_LIGHT + (TILE_DEEP - TILE_LIGHT) * np.clip((U + V) / 2, 0, 1)[..., None]
+    glow = np.exp(-((U - 0.28) ** 2 + (V - 0.12) ** 2) / 0.10)[..., None]
+    rgb = rgb + (255 - rgb) * glow * 0.22
 
     ptr = in_pointer(u, v)
     body = in_body(u, v) & ~ptr & ~near_pointer(u, v, gap)
     if size >= 32:
         body &= ~in_details(u, v)
 
-    rgb = TOP[None, None, :] + (BOTTOM - TOP)[None, None, :] * V[:, :, None]
-    white = np.array([255, 255, 255])
-    rgb = np.where(body[:, :, None], rgb + (white - rgb) * 0.88, rgb)   # the controller a touch softer
-    rgb = np.where(ptr[:, :, None], white, rgb)                          # the pointer pure white, on top
-    alpha = tile.astype(float)
+    # a soft shadow under the controller and pointer
+    shape = Image.fromarray(((body | ptr) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(n * 0.025))
+    shadow = np.roll(np.asarray(shape, float) / 255, int(n * 0.02), axis=0)[..., None]
+    rgb = rgb * (1 - shadow * 0.32)
 
-    img = np.dstack([rgb * alpha[:, :, None], alpha * 255])               # premultiplied for clean downsampling
+    shade = np.clip((v - 0.2) / 0.55, 0, 1)[..., None]
+    rgb = np.where(body[..., None], BODY_TOP + (BODY_BOTTOM - BODY_TOP) * shade, rgb)
+    rgb = np.where(ptr[..., None], POINTER_FILL, rgb)
+    if size >= 24:   # a thin rim keeps the amber pointer crisp
+        rgb = np.where((ptr & near_pointer(u, v, 0.014))[..., None], POINTER_RIM, rgb)
+    rgb = np.where((edge & ~body & ~ptr)[..., None], rgb + (255 - rgb) * 0.25, rgb)
+
+    alpha = tile.astype(float)
+    img = np.dstack([rgb * alpha[..., None], alpha * 255])               # premultiplied for clean downsampling
     small = img.reshape(size, ss, size, ss, 4).mean(axis=(1, 3))
     a = small[:, :, 3:4]
     color = np.where(a > 0, small[:, :, :3] / np.maximum(a / 255, 1e-6), 0)

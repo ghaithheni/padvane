@@ -234,6 +234,9 @@ public static class SettingsStore
         return Merge(null);
     }
 
+    /// <summary>An independent copy (nothing shared), for undo.</summary>
+    public static Settings Clone(Settings s) => Merge(JsonNode.Parse(JsonSerializer.Serialize(s, Json)));
+
     public static void Save(Settings s, string path)
     {
         try

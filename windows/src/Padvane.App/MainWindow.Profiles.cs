@@ -139,13 +139,13 @@ public partial class MainWindow
         }
         GroupTiles(p);
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
-        bar.Children.Add(Btn("Reset the quick menu", () =>
+        bar.Children.Add(Btn("Reset the quick menu", () => Undoable("Quick menu reset", () =>
         {
             cfg.RadialItems = [.. Actions.DefaultRadial];
             cfg.Touch();
             app.SaveSoon();
             BuildRadial();
-        }));
+        })));
         p.Children.Add(bar);
     }
 
@@ -381,19 +381,8 @@ public partial class MainWindow
 
         var del = Btn("Delete profile", () => { });
         del.SetResourceReference(Control.ForegroundProperty, "Danger");
-        bool armed = false;
-        var disarm = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
-        disarm.Tick += (_, _) => { disarm.Stop(); armed = false; del.Content = "Delete profile"; };
-        del.Click += (_, _) =>
+        del.Click += (_, _) => Undoable($"Deleted \"{p.Name}\"", () =>
         {
-            if (!armed)
-            {
-                armed = true;
-                del.Content = "Click again to delete";
-                disarm.Start();
-                return;
-            }
-            disarm.Stop();
             cfg.AppProfiles = cfg.AppProfiles.Where(x => x.Id != p.Id).ToList();
             cfg.Touch();
             app.SaveSoon();
@@ -405,8 +394,7 @@ public partial class MainWindow
                 RebuildRows();
             }
             RefreshProfiles();
-            app.Notify($"Deleted \"{p.Name}\"", Tone.Info, important: true);
-        };
+        });
         var bar = new WrapPanel { Margin = new Thickness(0, 16, 0, 0) };
         foreach (var b in new[] { Btn("Edit buttons", () => EditButtonsOf(p.Id), primary: true), del,
                                   Btn("Export to a file…", () => Export(ProfileFiles.Profile(cfg.FindAppProfile(p.Id) ?? p, App.DisplayVersion), cfg.FindAppProfile(p.Id)?.Name ?? p.Name)) })
@@ -483,9 +471,7 @@ public partial class MainWindow
                 app.Notify($"Imported \"{p.Name}\"", Tone.Info, important: true);
                 break;
             case ImportedDefault def:
-                if (MessageBox.Show(this, "Replace your Default buttons and quick menu with the ones in this file?", "Import Default layout",
-                                    MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
-                    return;
+                Undoable("Default layout imported", () => {
                 cfg.Profiles = def.Buttons;
                 if (def.RadialItems is not null)
                     cfg.RadialItems = def.RadialItems;
@@ -495,15 +481,14 @@ public partial class MainWindow
                 rowsKey = null;
                 OnStatus(app.Status);
                 FillEditBox();
-                app.Notify("Default layout imported", Tone.Info, important: true);
+                });
                 break;
             case ImportedBackup { Settings: var s }:
-                if (MessageBox.Show(this, "Replace all your settings and profiles with the ones in this backup?", "Restore backup",
-                                    MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
-                    return;
-                ApplySettings(s, ProfileFiles.RestoreKeep);
-                app.Engine.Send(new ReloadPadsCommand());   // the backup may hold button setups of its own
-                app.Notify("Backup restored", Tone.Info, important: true);
+                Undoable("Backup restored", () =>
+                {
+                    ApplySettings(s, ProfileFiles.RestoreKeep);
+                    app.Engine.Send(new ReloadPadsCommand());   // the backup may hold button setups of its own
+                });
                 break;
         }
     }

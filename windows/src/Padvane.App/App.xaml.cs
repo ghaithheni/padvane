@@ -268,8 +268,12 @@ public partial class App : Application
                     (window.Width, window.Height) = (1040, 780);
                 page = sized[0];
                 var parts = page.Split(':');
-                Window root = window;
-                if (page == "Overlay")
+                FrameworkElement root = window;
+                if (parts[0] == "Do" && parts.Length > 1)
+                    window.PreviewAction(parts[1]);
+                else if (parts[0] == "Search" && parts.Length > 1)
+                    root = window.SearchPreview(parts[1]);   // the results card, drawn off-screen
+                else if (page == "Overlay")
                 {
                     var o = new PadOverlay(this) { WindowStartupLocation = WindowStartupLocation.Manual, Left = -30000, Top = 0 };
                     o.Show();
@@ -294,6 +298,7 @@ public partial class App : Application
                 Directory.CreateDirectory(outDir);
                 using var f = File.Create(Path.Combine(outDir, request.Replace(':', '_').Replace('@', '_').Replace('#', '_') + ".png"));
                 png.Save(f);
+                window.EndSearchPreview();
             }
             Shutdown();
         }, DispatcherPriority.ApplicationIdle);

@@ -56,15 +56,19 @@ public partial class MainWindow : Window
         view.ButtonClicked += id => { ShowTab("Buttons"); FocusRow(id, open: true); };
         PauseBtn.Click += (_, _) => app.Engine.Send(new ToggleCommand());
 
-        foreach (var (name, glyph, _, _) in Tabs)
+        for (int i = 0; i < Tabs.Length; i++)
         {
-            var tab = new RadioButton { Content = name, Tag = glyph, Style = (Style)FindResource("NavItem"), GroupName = "tabs" };
+            var (name, glyph, _, _) = Tabs[i];
+            var tab = new RadioButton { Content = name, Tag = glyph, Style = (Style)FindResource("NavItem"), GroupName = "tabs", ToolTip = $"{name}  (Ctrl+{i + 1})" };
             tab.Checked += (_, _) => ShowTab(name);
             TabBar.Children.Add(tab);
             tabs[name] = tab;
         }
         BuildPages();
         PageSurface.SizeChanged += (_, _) => Reflow();
+        BuildSearch();
+        PreviewKeyDown += OnShortcut;
+        InitSnack();
         ShowTab(current);
         OnStatus(app.Status);
         InitNotices();
@@ -213,6 +217,7 @@ public partial class MainWindow : Window
         RefreshTips();
         RefreshControllerPage();
         UpdateInfo();
+        RefreshHomeActions(st);
         if (current == "Home")
             PageSub.Text = HomeSub(st);
         if (tourActive)
@@ -299,11 +304,46 @@ public partial class MainWindow : Window
         return $"{st.Kind} is connected{link}. {state}";
     }
 
+    readonly StackPanel homeActions = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
+    string? homeActionsKey;
+
+    /// <summary>Home always offers the one next step that fits: connect, set up, or resume.</summary>
+    void RefreshHomeActions(EngineStatus st)
+    {
+        string key = !st.Connected ? "none" : !st.Recognized ? "setup" : st.AutoPaused ? "auto" : !st.Enabled ? "paused" : "ok";
+        if (key == homeActionsKey)
+            return;
+        homeActionsKey = key;
+        homeActions.Children.Clear();
+        void Add(Button b) { b.Margin = new Thickness(0, 0, 8, 0); homeActions.Children.Add(b); }
+        switch (key)
+        {
+            case "none":
+                Add(Btn("Controller not showing up?", () => ShowTab("Controller")));
+                break;
+            case "setup":
+                Add(Btn("Set up this controller", OpenSetup, primary: true));
+                break;
+            case "paused":
+                Add(Btn("Resume mouse control", () => app.Engine.Send(new ToggleCommand()), primary: true));
+                break;
+        }
+        homeActions.Visibility = homeActions.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     FrameworkElement BuildHome()
     {
         // the picture grows with the window (both ways), the hint stays under it
         var p = new Grid { Margin = new Thickness(0, 8, 18, 22) };
+        // these live for the whole session: take them off the previous Home before reusing them
+        foreach (var kept in new FrameworkElement[] { homeActions, homeMap, Info })
+            if (kept.Parent is Panel old)
+                old.Children.Remove(kept);
+        p.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        p.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        p.Children.Add(homeActions);   // the next step sits right under the status line it answers
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetRow(stack, 1);
         stack.Children.Add(homeMap);
         Info.Style = (Style)FindResource("Small");
         Info.FontSize = 13.5;
@@ -311,7 +351,7 @@ public partial class MainWindow : Window
         Info.Margin = new Thickness(0, 14, 0, 0);
         stack.Children.Add(Info);
         p.Children.Add(stack);
-        p.SizeChanged += (_, _) => homeMap.MaxHeight = Math.Max(220, p.ActualHeight - 50);   // fit the height as well as the width
+        p.SizeChanged += (_, _) => homeMap.MaxHeight = Math.Max(220, p.ActualHeight - 50 - homeActions.ActualHeight);   // fit the height as well as the width
         RefreshTips();
         return p;
     }
@@ -344,17 +384,74 @@ public partial class MainWindow : Window
 
     void BuildPages()
     {
-        pages["Home"] = BuildHome();
-        pages["Movement"] = BuildMovement();
-        pages["Buttons"] = BuildButtons();
-        pages["Profiles"] = BuildProfiles();
-        pages["Controller"] = BuildController();
-        pages["Appearance"] = BuildAppearance();
-        pages["Options"] = BuildOptions();
+        searchIndex.Clear();
+        FrameworkElement Build(string name, Func<FrameworkElement> make)
+        {
+            buildingPage = name;   // settings made now are found on this page
+            try { return make(); }
+            finally { buildingPage = ""; }
+        }
+        pages["Home"] = Build("Home", BuildHome);
+        pages["Movement"] = Build("Movement", BuildMovement);
+        pages["Buttons"] = Build("Buttons", BuildButtons);
+        pages["Profiles"] = Build("Profiles", BuildProfiles);
+        pages["Controller"] = Build("Controller", BuildController);
+        pages["Appearance"] = Build("Appearance", BuildAppearance);
+        pages["Options"] = Build("Options", BuildOptions);
         foreach (var page in pages.Values)
             if (page is ScrollViewer { Content: Panel panel })
                 GroupTiles(panel);
         Reflow();
+    }
+
+    // ---------------- undo ----------------
+    readonly DispatcherTimer snackTimer = new() { Interval = TimeSpan.FromSeconds(8) };
+    Action? undo;
+
+    /// <summary>
+    /// Makes a change at once and offers Undo for a few seconds: no "are you sure?" dialogs, and a slip costs nothing.
+    /// Undo puts back every setting except the ones that belong to Windows or the window itself.
+    /// </summary>
+    void Undoable(string done, Action change)
+    {
+        var before = SettingsStore.Clone(cfg);
+        change();
+        undo = () =>
+        {
+            ApplySettings(before, ["geometry", "last_update_check", "tray_hint_shown", "onboarded", "start_with_windows", "admin_mode"]);
+            app.Engine.Send(new ReloadPadsCommand());   // button setups may have changed back
+        };
+        SnackText.Text = done;
+        Snack.Visibility = Visibility.Visible;
+        if (SystemParameters.ClientAreaAnimation)
+            Snack.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150)));
+        snackTimer.Stop();
+        snackTimer.Start();
+    }
+
+    void HideSnack()
+    {
+        snackTimer.Stop();
+        Snack.Visibility = Visibility.Collapsed;
+        undo = null;
+    }
+
+    void InitSnack()
+    {
+        snackTimer.Tick += (_, _) => HideSnack();
+        SnackClose.Click += (_, _) => HideSnack();
+        SnackUndo.Click += (_, _) =>
+        {
+            var u = undo;
+            HideSnack();
+            if (u is null)
+                return;
+            u();
+            app.Notify("Undone", Tone.Info);
+        };
+        // keep it up while the pointer is on it, so it can't vanish under someone reaching for Undo
+        Snack.MouseEnter += (_, _) => snackTimer.Stop();
+        Snack.MouseLeave += (_, _) => { if (Snack.IsVisible) snackTimer.Start(); };
     }
 
     const double ColumnMax = 1080;   // a comfortable reading width; wider windows centre the column
@@ -415,6 +512,7 @@ public partial class MainWindow : Window
         if (p.Children.Count == 0)
             t.Margin = new Thickness(2, 8, 0, 10);
         p.Children.Add(t);
+        Index(text, null, t);
         return t;
     }
 
@@ -429,6 +527,8 @@ public partial class MainWindow : Window
     {
         var b = new Button { Content = text, Style = (Style)FindResource(primary ? "PrimaryBtn" : "Btn"), Margin = new Thickness(0, 0, 8, 0) };
         b.Click += (_, _) => click();
+        if (text.Length > 3 && !text.StartsWith('+'))
+            Index(text.TrimEnd('…', '.'), null, b);
         return b;
     }
 
@@ -457,7 +557,9 @@ public partial class MainWindow : Window
         box.Children.Add(head);
         box.Children.Add(slider);
         box.Children.Add(new TextBlock { Text = hint, Style = (Style)FindResource("Small") });
-        p.Children.Add(Tile(box));
+        var sliderTile = Tile(box);
+        Index(title, hint, sliderTile);
+        p.Children.Add(sliderTile);
     }
 
     ToggleButton SwitchRow(Panel p, string title, string? desc, Func<bool> get, Action<bool> set)
@@ -494,6 +596,7 @@ public partial class MainWindow : Window
             }
         };
         var tile = Tile(row);
+        Index(title, desc, tile);
         tile.MouseEnter += (_, _) => tile.SetResourceReference(Border.BackgroundProperty, "TileHover");
         tile.MouseLeave += (_, _) => tile.SetResourceReference(Border.BackgroundProperty, "Tile");
         p.Children.Add(tile);
@@ -525,7 +628,9 @@ public partial class MainWindow : Window
         DockPanel.SetDock(border, Dock.Right);
         row.Children.Add(border);
         row.Children.Add(new TextBlock { Text = title, Style = (Style)FindResource("H"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) });
-        p.Children.Add(Tile(row, new Thickness(18, 9, 9, 9)));
+        var segTile = Tile(row, new Thickness(18, 9, 9, 9));
+        Index(title, string.Join(", ", options.Select(o => o.Label)), segTile);
+        p.Children.Add(segTile);
     }
 
     static void AutomationProps(FrameworkElement e, string name) =>
@@ -661,12 +766,16 @@ public partial class MainWindow : Window
     {
         if (cfg.FindAppProfile(editProfile) is { } prof)
         {
-            ChangeProfile(prof.Id, x => x.Buttons[rowsProfile] = []);
-            RebuildRows();
-            RefreshTips();
-            app.Notify($"\"{prof.Name}\" uses the Default buttons again", Tone.Info, important: true);
+            Undoable($"\"{prof.Name}\" uses the Default buttons again", () =>
+            {
+                ChangeProfile(prof.Id, x => x.Buttons[rowsProfile] = []);
+                RebuildRows();
+                RefreshTips();
+            });
             return;
         }
+        Undoable("Buttons reset to the defaults", () =>
+        {
         var copy = cfg.Profiles.ToDictionary(kv => kv.Key, kv => new Dictionary<string, string>(kv.Value));
         copy[rowsProfile] = [];
         cfg.Profiles = copy;
@@ -674,7 +783,7 @@ public partial class MainWindow : Window
         app.SaveSoon();
         RebuildRows();
         RefreshTips();
-        app.Notify("Buttons reset to the defaults", Tone.Info, important: true);
+        });
     }
 
     void ToggleListen()
@@ -891,11 +1000,13 @@ public partial class MainWindow : Window
     {
         if (app.Status.Guid is not { } guid)
             return;
-        cfg.CustomMappings = cfg.CustomMappings.Where(kv => kv.Key != guid).ToDictionary();
-        cfg.Touch();
-        app.SaveSoon();
-        app.Engine.Send(new ReloadPadsCommand());
-        app.Notify("Your button setup was removed", Tone.Info, important: true);
+        Undoable("Your button setup was removed", () =>
+        {
+            cfg.CustomMappings = cfg.CustomMappings.Where(kv => kv.Key != guid).ToDictionary();
+            cfg.Touch();
+            app.SaveSoon();
+            app.Engine.Send(new ReloadPadsCommand());
+        });
     }
 
     bool? detailsReport;
@@ -954,7 +1065,9 @@ public partial class MainWindow : Window
         DockPanel.SetDock(swatches, Dock.Right);
         accentRow.Children.Add(swatches);
         accentRow.Children.Add(new TextBlock { Text = "Accent colour", Style = (Style)FindResource("H"), VerticalAlignment = VerticalAlignment.Center });
-        p.Children.Add(Tile(accentRow, new Thickness(18, 12, 14, 12)));
+        var accentTile = Tile(accentRow, new Thickness(18, 12, 14, 12));
+        Index("Accent colour", "The colour of switches, sliders and highlights", accentTile);
+        p.Children.Add(accentTile);
         Segmented(p, "Text size", Theme.Sizes.Select(s => (s.Label, s.Scale.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture))).ToArray(),
                   () => cfg.UiScale.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture),
                   v => { cfg.UiScale = double.Parse(v, System.Globalization.CultureInfo.InvariantCulture); ApplyScale(); });
@@ -1017,12 +1130,9 @@ public partial class MainWindow : Window
 
     void ResetAll()
     {
-        if (MessageBox.Show(this, "Reset every setting to its default? Your per-app profiles and controller setups are kept.", "Reset all settings",
-                            MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
-            return;
         // profiles and button setups are the person's own work: a reset keeps them
-        ApplySettings(SettingsStore.Merge(null), ["tray_hint_shown", "onboarded", "geometry", "app_profiles", "kb_v1", "start_with_windows",
-                                                  "admin_mode", "last_update_check", "skip_version", "custom_mappings"]);
-        app.Notify("All settings reset (profiles kept)", Tone.Info, important: true);
+        Undoable("All settings reset - profiles kept", () =>
+            ApplySettings(SettingsStore.Merge(null), ["tray_hint_shown", "onboarded", "geometry", "app_profiles", "kb_v1", "start_with_windows",
+                                                      "admin_mode", "last_update_check", "skip_version", "custom_mappings"]));
     }
 }

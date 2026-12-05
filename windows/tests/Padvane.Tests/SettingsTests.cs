@@ -147,6 +147,21 @@ public class SettingsTests
     }
 
     [Fact]
+    public void CloneSharesNothing()
+    {
+        var s = SettingsStore.Merge(null);
+        s.Speed = 21;
+        s.AppProfiles = [new AppProfile { Id = "x", Name = "Games", Apps = ["game.exe"] }];
+        var copy = SettingsStore.Clone(s);
+        s.Speed = 40;
+        s.AppProfiles[0].Apps.Add("other.exe");
+        s.Profiles["xinput"]["A"] = "enter";
+        Assert.Equal(21, copy.Speed);
+        Assert.Equal(["game.exe"], copy.AppProfiles.Single().Apps);
+        Assert.NotEqual("enter", copy.Profiles["xinput"].GetValueOrDefault("A"));
+    }
+
+    [Fact]
     public void KeepsADamagedFileInsteadOfOverwritingIt()
     {
         var dir = Directory.CreateTempSubdirectory();
