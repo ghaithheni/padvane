@@ -7,9 +7,9 @@
 **Your game controller, as a mouse and keyboard for Windows.**<br>
 Browse, watch and type from the couch.
 
+<a href="https://apps.microsoft.com/detail/9PG7LQ7NBV3P"><img src="https://get.microsoft.com/images/en-us%20dark.svg" height="40" alt="Get it from Microsoft"></a>
+&nbsp;
 <a href="https://github.com/ghaithheni/padvane/releases/latest"><img src="https://img.shields.io/badge/Download_for_Windows-3A52E0?style=for-the-badge&logo=github&logoColor=white" height="40" alt="Download for Windows"></a>
-
-<sub>Microsoft Store version coming soon</sub>
 
 [![Latest release](https://img.shields.io/github/v/release/ghaithheni/padvane?include_prereleases&label=version&color=3A52E0)](https://github.com/ghaithheni/padvane/releases)
 [![Build](https://img.shields.io/github/actions/workflow/status/ghaithheni/padvane/ci.yml?branch=main&label=build)](https://github.com/ghaithheni/padvane/actions/workflows/ci.yml)
@@ -92,12 +92,12 @@ Plug in a controller and the left stick moves the cursor, the right stick scroll
 
 <table>
   <tr>
-    <th width="50%">Microsoft Store</th>
+    <th width="50%">Microsoft Store <sub>(recommended)</sub></th>
     <th width="50%">GitHub</th>
   </tr>
   <tr>
     <td valign="top">
-      <i>Coming soon: Padvane is being reviewed for the Store.</i> Once it's there, it installs in one click, without security warnings, and updates itself.
+      <a href="https://apps.microsoft.com/detail/9PG7LQ7NBV3P">Get Padvane from the Microsoft Store</a>, or search for Padvane in the Store app. It installs in one click, without security warnings, and updates itself.
     </td>
     <td valign="top">
       Download <b>Padvane-…-setup.exe</b> from the <a href="https://github.com/ghaithheni/padvane/releases/latest">latest release</a> and run it. Padvane tells you when a new version is out; run the new installer to update, and your settings are kept.
