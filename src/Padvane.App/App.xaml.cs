@@ -48,6 +48,8 @@ public partial class App : Application
     public event Action<string>? Captured;
     public event Action<string>? DetailsReady;
     public const string IssuesUrl = "https://github.com/ghaithheni/padvane/issues";
+    public const string KofiUrl = "https://ko-fi.com/nova_thegoat";
+    public const string CoffeeUrl = "https://buymeacoffee.com/ghaithheni";
 
     protected override void OnStartup(StartupEventArgs e)
     {

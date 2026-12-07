@@ -1114,6 +1114,15 @@ public partial class MainWindow : Window
             bar.Children.Add(b);
         }
         p.Children.Add(bar);
+        Section(p, "Support Padvane");
+        Note(p, "Padvane is free, with no ads and no tracking, and it stays that way. If it makes your couch time easier, you can buy the developer a coffee. Thank you!");
+        var tip = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
+        foreach (var b in new[] { Btn("Ko-fi", () => OpenUrl(App.KofiUrl)), Btn("Buy Me a Coffee", () => OpenUrl(App.CoffeeUrl)) })
+        {
+            b.Margin = new Thickness(0, 0, 8, 6);
+            tip.Children.Add(b);
+        }
+        p.Children.Add(tip);
         Section(p, "Backup");
         Note(p, "Save every setting and profile to one file - to keep it safe or move it to another PC.");
         var bk = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };

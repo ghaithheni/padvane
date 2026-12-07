@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Options → Support Padvane: links to support development on Ko-fi or Buy Me a Coffee
+
 ## 1.0.0-beta
 
 The first public release.
