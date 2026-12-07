@@ -50,6 +50,7 @@ public partial class App : Application
     public const string IssuesUrl = "https://github.com/ghaithheni/padvane/issues";
     public const string KofiUrl = "https://ko-fi.com/nova_thegoat";
     public const string CoffeeUrl = "https://buymeacoffee.com/ghaithheni";
+    public const string PayPalUrl = "https://paypal.me/ghaithheni";
 
     protected override void OnStartup(StartupEventArgs e)
     {

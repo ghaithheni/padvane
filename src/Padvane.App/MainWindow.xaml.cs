@@ -1117,7 +1117,7 @@ public partial class MainWindow : Window
         Section(p, "Support Padvane");
         Note(p, "Padvane is free, with no ads and no tracking, and it stays that way. If it makes your couch time easier, you can buy the developer a coffee. Thank you!");
         var tip = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
-        foreach (var b in new[] { Btn("Ko-fi", () => OpenUrl(App.KofiUrl)), Btn("Buy Me a Coffee", () => OpenUrl(App.CoffeeUrl)) })
+        foreach (var b in new[] { Btn("Ko-fi", () => OpenUrl(App.KofiUrl)), Btn("Buy Me a Coffee", () => OpenUrl(App.CoffeeUrl)), Btn("PayPal", () => OpenUrl(App.PayPalUrl)) })
         {
             b.Margin = new Thickness(0, 0, 8, 6);
             tip.Children.Add(b);

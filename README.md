@@ -174,6 +174,8 @@ Padvane is free, with no ads and no tracking, and it will stay that way. If it m
 <a href="https://ko-fi.com/nova_thegoat"><img src="https://img.shields.io/badge/Ko--fi-Support_Padvane-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" height="34" alt="Support Padvane on Ko-fi"></a>
 &nbsp;
 <a href="https://buymeacoffee.com/ghaithheni"><img src="https://img.shields.io/badge/Buy_Me_a_Coffee-Support_Padvane-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" height="34" alt="Buy me a coffee"></a>
+&nbsp;
+<a href="https://paypal.me/ghaithheni"><img src="https://img.shields.io/badge/PayPal-Support_Padvane-003087?style=for-the-badge&logo=paypal&logoColor=white" height="34" alt="Support Padvane with PayPal"></a>
 
 Not in a position to give? A star on GitHub, a review on the Store or telling a friend helps just as much.
 

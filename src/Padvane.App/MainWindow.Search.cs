@@ -23,7 +23,7 @@ public partial class MainWindow
     static readonly Dictionary<string, string> Synonyms = new(StringComparer.OrdinalIgnoreCase)
     {
         ["Cursor speed"] = "sensitivity dpi fast slow mouse pointer",
-        ["Support Padvane"] = "donate donation tip coffee ko-fi kofi money thanks",
+        ["Support Padvane"] = "donate donation tip coffee ko-fi kofi paypal money thanks",
         ["Stick deadzone"] = "drift drifting dead zone moves on its own",
         ["Scroll speed"] = "wheel scrolling",
         ["Theme"] = "dark mode light mode night colours colors",

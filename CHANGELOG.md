@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Options → Support Padvane: links to support development on Ko-fi or Buy Me a Coffee
+- Options → Support Padvane: links to support development on Ko-fi, Buy Me a Coffee or PayPal
 
 ## 1.0.0-beta
 
